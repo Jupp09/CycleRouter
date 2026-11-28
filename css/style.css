@@ -760,7 +760,8 @@ button, input, select, summary, .leaflet-container { touch-action: manipulation;
 /* Zustand auch als Text („Ansagen an/aus“); Screenreader lesen aria-pressed, daher leerer Alternativtext */
 #ride-speech[aria-pressed="true"]::after { content: " an"; content: " an" / ""; }
 #ride-speech[aria-pressed="false"]:not(:disabled)::after { content: " aus"; content: " aus" / ""; }
-.action-row .ride-start { grid-column: 1 / -1; }
+/* „Losfahren“ nur im Handy-Layout (siehe Mobile): Am Rechner fährt niemand damit Rad */
+.action-row .ride-start { grid-column: 1 / -1; display: none; }
 /* Eigene Position (map.js showPosition): blau mit weißem Rand – keine Routen- oder Markerfarbe; feste Farben, die
    Karte bleibt auch im dunklen Schema hell */
 .leaflet-interactive.position-dot, path.position-dot { fill: #1d4ed8; stroke: #fff; }
@@ -844,6 +845,7 @@ html.riding .leaflet-top { display: none; }
   #btn-sheet-gpx { flex: none; }
   #btn-sheet-gpx.primary, #btn-sheet-multiday { flex: 1; }
   #btn-sheet-ride { flex: none; }
+  .action-row .ride-start:not([hidden]) { display: block; }
   /* Losfahren: Tafel unter der Statusleiste bzw. Notch */
   .ride-panel { top: calc(env(safe-area-inset-top) + 8px); width: calc(100% - 16px); }
 }

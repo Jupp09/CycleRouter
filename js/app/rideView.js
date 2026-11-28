@@ -29,8 +29,9 @@ let session = null;
 // ---------- Knöpfe ----------
 
 /**
- * „Losfahren“ zeigen, wenn es eine Route gibt und das Gerät einen Standort kennt. Auf dem Handy auch in der Leiste
- * unten am Blatt – außer solange dort „Mehrtagestour planen“ steht (stagesView.js ruft das nach syncSheetActions).
+ * „Losfahren“ anbieten, wenn es eine Route gibt und das Gerät einen Standort kennt – zu sehen nur im Handy-Layout
+ * (style.css): im Ergebnis und in der Leiste unten am Blatt, dort außer solange „Mehrtagestour planen“ angeboten
+ * wird (stagesView.js ruft das nach syncSheetActions).
  */
 export function syncRideButtons() {
   const can = supported && !!state.route && !session;
@@ -99,9 +100,9 @@ export function stopRide() {
   map.showPosition(null);
   if (typeof speechSynthesis !== 'undefined') speechSynthesis.cancel();
   syncRideButtons();
-  // Fokus nicht im ausgeblendeten Bereich verlieren
-  const back = $('#btn-ride').hidden ? $('#btn-sheet-ride') : $('#btn-ride');
-  if (!back.hidden) back.focus({ preventScroll: true });
+  // Fokus nicht im ausgeblendeten Bereich verlieren: auf den Knopf, der zu sehen ist (unten am Blatt oder im Ergebnis)
+  const back = [$('#btn-sheet-ride'), $('#btn-ride')].find(b => b.offsetParent !== null);
+  back?.focus({ preventScroll: true });
 }
 
 function stopTracking() {

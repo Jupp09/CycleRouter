@@ -23,25 +23,34 @@ const positions = (page, alongs, side = 0) => page.ev(`(async () => {
   }); })()`);
 
 export default async function ({ app, page: newPage, check, step }) {
-  const page = await newPage();
+  step('Am Rechner nicht angeboten');
+  const desk = await newPage();
+  await desk.open(app, { view: BONN, storage: STORAGE });
+  await desk.ev(ROUTE);
+  check('Route berechnet', await desk.waitFor(`${HAS_ROUTE} && ${IDLE}`, 90000));
+  check('Kein „Losfahren“ im Desktop-Layout', await desk.ev(`!document.querySelector('#btn-ride').hidden
+    && document.querySelector('#btn-ride').offsetParent === null && document.querySelector('#btn-sheet-ride').offsetParent === null`));
+
+  // Der Ablauf im Handy-Layout (bis 800 px), mit Maus statt Touch – so lässt sich die Karte im Test ziehen
+  const page = await newPage({ width: 800, height: 1000 });
   const { ev, waitFor } = page;
   await page.open(app, { view: BONN, storage: STORAGE });
   await ev(ROUTE);
-  check('Route berechnet', await waitFor(`${HAS_ROUTE} && ${IDLE}`, 90000));
+  check('Route berechnet (Handy-Layout)', await waitFor(`${HAS_ROUTE} && ${IDLE}`, 90000));
   const distance = await ev(`(async () => ${STATE}.route.distance)()`);
 
   step('Starten');
-  check('„Losfahren“ unter „Route weiterverwenden“', await ev(`!document.querySelector('#btn-ride').hidden
-    && !!document.querySelector('.route-actions #btn-ride')`));
+  check('„Losfahren“ unter „Route weiterverwenden“ und unten am Blatt', await waitFor(`!!document.querySelector('.route-actions #btn-ride')
+    && document.querySelector('#btn-ride').offsetParent !== null && document.querySelector('#btn-sheet-ride').offsetParent !== null`, 5000));
   // Mitlesen, was angesagt wird (announce.js: zwei unsichtbare Live-Regionen)
   await ev(`window.__said = []; new MutationObserver(() => { for (const el of document.querySelectorAll('body > .sr-only[role]'))
     if (el.textContent && window.__said.at(-1) !== el.textContent) window.__said.push(el.textContent); })
     .observe(document.body, { subtree: true, childList: true, characterData: true }); true`);
   const [start] = await positions(page, [0]);
   await page.setGeolocation(start);
-  await ev(`document.querySelector('#btn-ride').click(); true`);
+  await ev(`document.querySelector('#btn-sheet-ride').click(); true`);
   check('Tafel offen, Fokus darin, „Losfahren“ ausgeblendet', await waitFor(`!document.querySelector('#ride-panel').hidden
-    && document.activeElement?.id === 'ride-panel' && document.querySelector('#btn-ride').hidden`, 5000));
+    && document.activeElement?.id === 'ride-panel' && document.querySelector('#btn-ride').hidden && document.querySelector('#btn-sheet-ride').hidden`, 5000));
   check('Eigene Position auf der Karte', await waitFor(`!!document.querySelector('path.position-dot')`, 10000));
   check('Ansagen aus (Einstellung) – Knopf zeigt den Zustand', await ev(`document.querySelector('#ride-speech').getAttribute('aria-pressed')`) === 'false');
 
@@ -79,7 +88,7 @@ export default async function ({ app, page: newPage, check, step }) {
     && (await ev(`window.__said`)).includes('Zurück auf der Route'));
 
   step('Karte mitführen');
-  const box = await ev(`(() => { const r = document.querySelector('#map').getBoundingClientRect(); return { x: r.x + r.width / 2, y: r.y + r.height * 0.7 }; })()`);
+  const box = await ev(`(() => { const r = document.querySelector('#map').getBoundingClientRect(); return { x: r.x + r.width / 2, y: r.y + r.height * 0.45 }; })()`);
   await page.send('Input.dispatchMouseEvent', { type: 'mousePressed', x: box.x, y: box.y, button: 'left', clickCount: 1 });
   for (let k = 1; k <= 5; k++) await page.send('Input.dispatchMouseEvent', { type: 'mouseMoved', x: box.x + k * 30, y: box.y, button: 'left', buttons: 1 });
   await page.send('Input.dispatchMouseEvent', { type: 'mouseReleased', x: box.x + 150, y: box.y, button: 'left', clickCount: 1 });
@@ -97,9 +106,9 @@ export default async function ({ app, page: newPage, check, step }) {
   check('„Ziel erreicht“, Knopf heißt „Schließen“', await waitFor(`document.querySelector('#ride-instruction').textContent === 'Ziel erreicht'
     && document.querySelector('#ride-stop').textContent === 'Schließen'`, 5000), await ev(`[...document.querySelectorAll('#ride-panel p, #ride-panel dd')].map(e => e.textContent).join(' / ')`));
   await ev(`document.querySelector('#ride-stop').click(); true`);
-  check('Beendet: Tafel und Position weg, Fokus auf „Losfahren“', await waitFor(`document.querySelector('#ride-panel').hidden
-    && !document.querySelector('path.position-dot') && document.activeElement?.id === 'btn-ride'`, 3000));
-  await page.shot('ride-desktop');
+  check('Beendet: Tafel und Position weg, Fokus auf „Losfahren“ unten am Blatt', await waitFor(`document.querySelector('#ride-panel').hidden
+    && !document.querySelector('path.position-dot') && document.activeElement?.id === 'btn-sheet-ride'`, 3000));
+  await page.shot('ride-layout-800');
 
   step('Handy');
   const phone = await newPage({ mobile: true });
