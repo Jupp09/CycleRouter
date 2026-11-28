@@ -104,6 +104,8 @@ Für den Betrieb im Internet ist **HTTPS Pflicht** (z. B. über einen Reverse-Pr
 
 `npm run check` ist die schnelle Prüfung ohne Browser und ohne Netz (wenige Sekunden): `npm run typecheck` prüft die Typen über die JSDoc-Angaben im Code ([jsconfig.json](jsconfig.json), TypeScript nur als Prüfwerkzeug – ausgeliefert werden weiter dieselben Dateien, ohne Build-Schritt), `npm run test:unit` führt die Unit-Tests in `tests/unit/` aus (Öffnungszeiten, Anstiege, Kacheln, Begrenzungen, BRouter-Weiterleitung, Konto-Eingaben …). Beides läuft bei jedem Push in GitHub Actions ([.github/workflows/ci.yml](.github/workflows/ci.yml)).
 
+Die Navigation ([js/navigation.js](js/navigation.js)) lässt sich an einer eigenen aufgezeichneten Fahrt ausprobieren: `npm run nav:replay -- route.gpx fahrt.gpx` spielt die Fahrt (GPX mit Zeitstempeln, z. B. aus Strava oder vom Radcomputer) gegen die Route (GPX aus CycloRouter) ab und zeigt jede Ansage mit Uhrzeit und Stelle. Die Dateien bleiben auf dem Rechner. Die Unit-Tests fahren dafür echte BRouter-Routen in Bonn mit simuliertem GPS ab (Rauschen, Ausreißer, Umweg, Abkürzung, Wenden, Rundkurs mit Wendeschleife).
+
 Nach einem Deploy prüft `npm run check:live` die Installation von außen (Standard: https://cyclorouter.de, sonst Adresse angeben, z. B. `npm run check:live -- http://localhost:8000`): private Dateien wie `.env` gesperrt, `index.html` kommt von Node (CSP, ein `modulepreload` je Modul wie lokal – sonst fehlt ein Deploy oder Neustart), genau ein HSTS-Header, Schnittstellen erreichbar, Anfragen fremder Seiten abgelehnt, Weiterleitung von http://.
 
 ### Fehlerberichte
@@ -165,6 +167,8 @@ js/routing/            BRouter-, ORS- und Valhalla-Anbindung (Valhalla als Auswe
 js/generators.js       Rundkurs- und Distanz-Generator
 js/elevation.js        Höhenprofil (SVG)
 js/gpx.js              GPX-Erzeugung, Teilen und Einlesen
+js/fit.js              FIT-Kurs für Radcomputer (Kurspunkte, Abbiegehinweise)
+js/navigation.js       Navigation entlang einer Route: Position, Abbiegehinweise, Ansagen, Ankunft (ohne Browser, auch für eine spätere App)
 js/surfaces.js         Untergrund- und Wegtyp-Kategorien
 js/stops.js            Verpflegungsstopps planen, Trinkwasser an der Route
 js/stays.js            Etappen und Unterkünfte für Mehrtagestouren
