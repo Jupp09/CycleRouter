@@ -360,6 +360,8 @@
           </span>
           <button id="btn-share-link" title="Link zur Route kopieren bzw. teilen – ohne Konto; er steht auch in der Adresszeile">Link teilen</button>
           <button id="btn-roadbook" title="Druckbare Übersicht: je Tag Zeiten, Stopps mit Öffnungszeiten und Unterkunft – im Druckdialog auch als PDF speicherbar">Roadbook</button>
+          <!-- Navigation im Browser (rideView.js) – nur mit Standortzugriff; der Bildschirm muss an bleiben -->
+          <button id="btn-ride" class="ride-start" hidden title="Navigation mit Abbiegehinweisen und Ansagen – läuft, solange diese Seite offen und der Bildschirm an ist">Losfahren</button>
         </div>
         <button id="btn-clear" class="link-btn danger-link" title="Route und Wegpunkte entfernen – mit „Rückgängig“ zurückholbar">
           <svg viewBox="0 0 24 24" aria-hidden="true"><path d="M4 7h16M10 11v6M14 11v6M6 7l1 13h10l1-13M9 7V4h6v3"/></svg>Route löschen
@@ -384,15 +386,41 @@
     <!-- Impressum und Datenschutz: immer erreichbar (Angaben setzt der Server aus der .env ein, server/static.mjs) -->
     <p class="legal-links"><a href="impressum.html" target="_blank" rel="noopener">Impressum<span class="sr-only"> (öffnet in neuem Tab)</span></a> · <a href="datenschutz.html" target="_blank" rel="noopener">Datenschutz<span class="sr-only"> (öffnet in neuem Tab)</span></a></p>
     <!-- Handy: die Hauptaktionen am unteren Rand des Blatts, ohne Scrollen erreichbar (stagesView.js); am Rechner aus.
-         Sie lösen die Knöpfe im Ergebnis aus (#btn-gpx, #btn-multiday). -->
+         Sie lösen die Knöpfe im Ergebnis aus (#btn-gpx, #btn-multiday, #btn-ride). -->
     <div class="sheet-actions" id="sheet-actions" hidden>
       <button type="button" id="btn-sheet-gpx">GPX exportieren</button>
+      <button type="button" id="btn-sheet-ride" hidden>Losfahren</button>
       <button type="button" id="btn-sheet-multiday" class="primary" hidden>Mehrtagestour planen</button>
     </div>
   </aside>
 
   <main class="map-area" aria-label="Karte und Höhenprofil">
     <p id="map-help" class="sr-only">Mit den Pfeiltasten verschieben, mit Plus und Minus zoomen. Start, Ziel und Zwischenstopps lassen sich auch über die Eingabefelder setzen.</p>
+    <!-- „Losfahren“ (rideView.js): nächster Hinweis groß, darunter Rest, Ankunft und nächster Halt. Ansagen kommen
+         über die Sprachausgabe bzw. announce(), nicht über eine Live-Region – die Entfernung ändert sich jede Sekunde. -->
+    <section class="ride-panel" id="ride-panel" hidden aria-labelledby="ride-title" tabindex="-1">
+      <h2 class="sr-only" id="ride-title">Navigation</h2>
+      <div class="ride-next">
+        <svg class="ride-sign" id="ride-sign" viewBox="0 0 48 48" aria-hidden="true"></svg>
+        <div class="ride-text">
+          <p class="ride-distance" id="ride-distance"></p>
+          <p class="ride-instruction" id="ride-instruction"></p>
+          <p class="ride-then" id="ride-then" hidden></p>
+        </div>
+      </div>
+      <p class="ride-status" id="ride-status" hidden></p>
+      <dl class="ride-stats" id="ride-stats" hidden>
+        <div><dt>Noch</dt><dd id="ride-remaining"></dd></div>
+        <div><dt>Ankunft</dt><dd id="ride-eta"></dd></div>
+        <div id="ride-point-row" hidden><dt>Nächster Halt</dt><dd id="ride-point"></dd></div>
+      </dl>
+      <p class="hint" id="ride-hint" hidden></p>
+      <div class="ride-buttons">
+        <button type="button" id="ride-speech" aria-pressed="true">Ansagen</button>
+        <button type="button" id="ride-center" hidden>Zentrieren</button>
+        <button type="button" id="ride-stop">Beenden</button>
+      </div>
+    </section>
     <div id="map"></div>
     <section id="elevation" class="elevation" hidden>
       <div class="elevation-chart" id="elevation-chart"></div>

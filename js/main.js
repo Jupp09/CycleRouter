@@ -23,6 +23,7 @@
  *   accountView.js    Anmelden, Passwort, Konto löschen, Einstellungs-Abgleich
  *   homeView.js       Heimatadresse und Vorrat auf dem Server
  *   settingsDialog.js Einstellungsdialog
+ *   rideView.js       „Losfahren“: Navigation im Browser (js/navigation.js)
  *
  * Die Module hängen beim Laden nur ihre Ereignis-Handler an; Aufrufe zwischen ihnen passieren erst in
  * diesen Handlern. Deshalb sind die gegenseitigen Importe (z. B. pipeline ↔ waypoints) unproblematisch.
@@ -49,6 +50,7 @@ import './app/settingsDialog.js';
 import './app/feedbackView.js';
 import './app/feedbackAdminView.js';
 import './app/statusView.js';
+import './app/rideView.js';
 
 syncUi();
 

@@ -304,6 +304,8 @@ export function createMap(el, { onClick, onMarkerDrag, onRouteHover = () => {} }
   // Nicht interaktiv: Er sitzt genau unter dem Mauszeiger und würde der Routenlinie sonst die Maus wegnehmen
   // Weiß gefüllt: In Routenfarbe ginge er auf der Linie unter, auf der er sitzt
   const hoverMarker = L.circleMarker([0, 0], { radius: 8, color: '#111827', weight: 3, fillColor: '#fff', fillOpacity: 1, interactive: false });
+  // Eigene Position beim Navigieren (showPosition); Farben in style.css (.position-*)
+  const positionLayer = L.layerGroup();
   const legend = createLegend();
 
   return {
@@ -416,6 +418,37 @@ export function createMap(el, { onClick, onMarkerDrag, onRouteHover = () => {} }
       if (!point) { hoverMarker.remove(); return; }
       hoverMarker.setLatLng([point.lat, point.lon]).addTo(map);
     },
+
+    /**
+     * Eigene Position beim Navigieren (rideView.js; null = aus): Punkt mit weißem Rand, bei ungenauem GPS ein Kreis
+     * für die Genauigkeit, neben der Route eine gestrichelte Linie zur Stelle, an der es zurückgeht. Nicht
+     * interaktiv – der Punkt sitzt oft auf der Route und nähme ihr sonst Maus und Finger weg.
+     */
+    showPosition(point, { accuracy = 0, rejoin = null } = {}) {
+      positionLayer.clearLayers();
+      if (!point) { positionLayer.remove(); return; }
+      positionLayer.addTo(map);
+      const at = [point.lat, point.lon];
+      if (accuracy > 15) L.circle(at, { radius: accuracy, interactive: false, className: 'position-accuracy', weight: 1 }).addTo(positionLayer);
+      if (rejoin) {
+        L.polyline([at, [rejoin.lat, rejoin.lon]], { interactive: false, className: 'position-rejoin', weight: 4, dashArray: '2 9', lineCap: 'round' })
+          .addTo(positionLayer);
+      }
+      L.circleMarker(at, { radius: 9, weight: 3, fillOpacity: 1, interactive: false, className: 'position-dot' }).addTo(positionLayer);
+    },
+
+    /**
+     * Karte auf die Position mitführen (mindestens Zoom 16); `top`/`bottom`: oben (Navigationstafel) bzw. unten
+     * (Blatt, Höhenprofil) verdeckte Höhe in px – die Position kommt in die Mitte des freien Teils
+     */
+    followPosition(point, { top = 0, bottom = 0 } = {}) {
+      const zoom = Math.max(map.getZoom(), 16);
+      const target = map.unproject(map.project([point.lat, point.lon], zoom).add([0, (bottom - top) / 2]), zoom);
+      map.setView(target, zoom, motion());
+    },
+
+    /** Der Nutzer verschiebt die Karte selbst (nicht durch setView) – dann hört das Mitführen auf */
+    onUserMove(fn) { map.on('dragstart', fn); },
 
     center() {
       const c = map.getCenter();

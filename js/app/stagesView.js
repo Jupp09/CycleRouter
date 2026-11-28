@@ -25,6 +25,7 @@ import { setDeparture } from './supplyView.js';
 import { exportGpx, exportFit, gpxName } from './exportView.js';
 import { setSheet } from './sheetView.js';
 import { checkpoint } from './history.js';
+import { syncRideButtons } from './rideView.js';
 
 on('route', renderStages);
 on('stages', renderStages);
@@ -349,6 +350,7 @@ function syncSheetActions(offer) {
   gpx.textContent = $('#btn-gpx').textContent;
   gpx.className = offer ? '' : 'primary';
   $('#btn-sheet-multiday').hidden = !offer;
+  syncRideButtons(); // „Losfahren“ steht dort nur ohne das Angebot der Mehrtagestour
 }
 $('#btn-sheet-gpx').addEventListener('click', () => $('#btn-gpx').click());
 $('#btn-sheet-multiday').addEventListener('click', () => {

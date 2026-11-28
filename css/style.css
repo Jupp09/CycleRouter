@@ -727,6 +727,48 @@ button, input, select, summary, .leaflet-container { touch-action: manipulation;
   .leaflet-touch .leaflet-bar a { width: 40px; height: 40px; line-height: 40px; }
 }
 
+/* ---------- Losfahren (rideView.js) ---------- */
+/* Tafel oben auf der Karte: nächster Hinweis groß (am Lenker auf Armlänge lesbar), darunter Rest, Ankunft, Halt */
+.ride-panel {
+  position: absolute; z-index: 1001; top: 12px; left: 50%; transform: translateX(-50%);
+  width: min(440px, calc(100% - 24px)); display: grid; gap: 8px; padding: 12px 14px;
+  background: var(--panel); color: var(--text); border-radius: var(--radius); box-shadow: 0 4px 20px rgba(0, 0, 0, .25);
+}
+.ride-panel[hidden] { display: none; }
+.ride-panel:focus { outline: none; }
+.ride-panel:focus-visible { outline: 3px solid var(--accent-text); outline-offset: 2px; }
+.ride-next { display: flex; align-items: center; gap: 12px; }
+.ride-sign { width: 56px; height: 56px; flex: none; fill: none; stroke: currentColor; stroke-width: 4; stroke-linecap: round; stroke-linejoin: round; }
+.ride-text { min-width: 0; }
+.ride-text p { margin: 0; }
+.ride-distance { font-size: 2rem; font-weight: 800; line-height: 1.1; font-variant-numeric: tabular-nums; }
+.ride-distance:empty { display: none; }
+.ride-instruction { font-size: 1.25rem; font-weight: 700; line-height: 1.25; overflow-wrap: anywhere; }
+.ride-then { color: var(--muted); font-weight: 600; }
+.ride-status { margin: 0; font-weight: 700; }
+.ride-status.warn { padding: 6px 10px; border-radius: 8px; background: var(--warn-bg); color: var(--warn-text); }
+.ride-stats { display: flex; flex-wrap: wrap; gap: 4px 20px; margin: 0; font-variant-numeric: tabular-nums; }
+.ride-stats div { display: flex; gap: 6px; align-items: baseline; }
+.ride-stats div[hidden] { display: none; }
+.ride-stats dt { color: var(--muted); font-size: 0.875rem; }
+.ride-stats dd { margin: 0; font-weight: 700; }
+.ride-panel .hint { margin: 0; }
+.ride-buttons { display: flex; gap: 8px; }
+.ride-buttons button { flex: 1; min-height: 44px; font-weight: 600; }
+.ride-buttons button[hidden] { display: none; }
+#ride-speech[aria-pressed="true"] { background: var(--accent-soft); border-color: var(--accent); }
+/* Zustand auch als Text („Ansagen an/aus“); Screenreader lesen aria-pressed, daher leerer Alternativtext */
+#ride-speech[aria-pressed="true"]::after { content: " an"; content: " an" / ""; }
+#ride-speech[aria-pressed="false"]:not(:disabled)::after { content: " aus"; content: " aus" / ""; }
+.action-row .ride-start { grid-column: 1 / -1; }
+/* Eigene Position (map.js showPosition): blau mit weißem Rand – keine Routen- oder Markerfarbe; feste Farben, die
+   Karte bleibt auch im dunklen Schema hell */
+.leaflet-interactive.position-dot, path.position-dot { fill: #1d4ed8; stroke: #fff; }
+path.position-accuracy { fill: #1d4ed8; fill-opacity: .12; stroke: #1d4ed8; stroke-opacity: .4; }
+path.position-rejoin { stroke: #1c1b22; }
+/* Während der Fahrt verdecken Legende und Kartenstil-Auswahl oben sonst die Tafel */
+html.riding .leaflet-top { display: none; }
+
 /* ---------- Mobile ---------- */
 @media (max-width: 800px) {
   /* Karte über den ganzen Bildschirm, das Panel als Blatt darüber (sheetView.js: Stufen Kurz/Halb/Voll über
@@ -801,6 +843,9 @@ button, input, select, summary, .leaflet-container { touch-action: manipulation;
   .sheet-actions button { min-height: 44px; font-weight: 600; }
   #btn-sheet-gpx { flex: none; }
   #btn-sheet-gpx.primary, #btn-sheet-multiday { flex: 1; }
+  #btn-sheet-ride { flex: none; }
+  /* Losfahren: Tafel unter der Statusleiste bzw. Notch */
+  .ride-panel { top: calc(env(safe-area-inset-top) + 8px); width: calc(100% - 16px); }
 }
 
 /* Roadbook drucken (js/app/roadbookView.js): Solange html.print-roadbook gesetzt ist, zeigt der Druck nur die
@@ -863,7 +908,9 @@ button, input, select, summary, .leaflet-container { touch-action: manipulation;
     forced-color-adjust: none; background: Highlight; color: HighlightText;
   }
   .segmented button:focus-visible, .tabs button:focus-visible { outline-color: CanvasText; outline-offset: 1px; }
-  .chips button[aria-pressed="true"] { outline: 2px solid Highlight; outline-offset: -1px; }
+  .chips button[aria-pressed="true"], #ride-speech[aria-pressed="true"] { outline: 2px solid Highlight; outline-offset: -1px; }
+  .ride-panel { border: 2px solid CanvasText; }
+  path.position-dot, path.position-accuracy, path.position-rejoin { forced-color-adjust: none; }
   .route-list li.current { outline-color: Highlight; }
   .bar > span, .elevation-chart rect { forced-color-adjust: none; }
   /* Marker (Start, Ziel, Stopps usw.) – auf der (ohnehin farbigen) Karte unverändert lassen */

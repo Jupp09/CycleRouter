@@ -232,6 +232,19 @@ async function newPage(send, listeners, { width = 1400, height = 900, mobile = f
       await sleep(120);
     },
     type: text => s('Input.insertText', { text }),
+    /**
+     * GPS-Position vorgeben (watchPosition bekommt jede neue sofort); beim ersten Mal wird der Standortzugriff für
+     * diesen Kontext erlaubt. Ohne diesen Aufruf lehnt der Browser ohne Fenster den Zugriff ab.
+     */
+    async setGeolocation({ lat, lon, accuracy = 8 }) {
+      if (!page.geoGranted) {
+        await send('Browser.grantPermissions', { permissions: ['geolocation'], browserContextId });
+        page.geoGranted = true;
+      }
+      await s('Emulation.setGeolocationOverride', { latitude: lat, longitude: lon, accuracy });
+    },
+    /** Standortzugriff ausdrücklich verweigern (wie „Blockieren“ in der Abfrage des Browsers) */
+    denyGeolocation: () => send('Browser.setPermission', { permission: { name: 'geolocation' }, setting: 'denied', browserContextId }),
     async shot(name) {
       if (!shotDir) return;
       mkdirSync(shotDir, { recursive: true });
