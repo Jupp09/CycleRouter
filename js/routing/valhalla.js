@@ -126,6 +126,38 @@ function withElevation(coords, elevation, interval) {
   });
 }
 
+// ---------- Abbiegehinweise (maneuvers) → dieselben Befehle wie BRouter (parseTurns in brouter.js) ----------
+
+/**
+ * Valhalla-Manövertyp → BRouter-Befehl. Fehlende Typen sind keine Hinweise: Start, Ziel, geradeaus weiter,
+ * Straße wechselt den Namen, Einfädeln, Fähre, Ausfahrt aus dem Kreisverkehr (die Ausfahrt steht schon in der Einfahrt).
+ */
+const MANEUVER = {
+  9: 6, 10: 5, 11: 7, 12: 12, 13: 10, 14: 4, 15: 2, 16: 3, // leicht rechts … leicht links, Wenden
+  18: 18, 19: 17, 20: 18, 21: 17, // Rampe/Ausfahrt rechts bzw. links
+  23: 9, 24: 8, // rechts bzw. links halten
+  26: 14, // in den Kreisverkehr
+};
+const norm = d => ((d + 540) % 360) - 180;
+
+/**
+ * Manöver eines Teilstücks → [{i, cmd, exit, angle, name?}]; `i` bezieht sich auf die Form des Teilstücks
+ * (begin_shape_index), `count` = Punkte darin. Der Name ist die Straße, auf die man abbiegt.
+ * @returns {Turn[]}
+ */
+export function valhallaTurns(maneuvers, count) {
+  const out = [];
+  for (const m of maneuvers || []) {
+    const cmd = MANEUVER[m.type];
+    const i = m.begin_shape_index;
+    if (!cmd || !Number.isInteger(i) || i <= 0 || i >= count - 1) continue;
+    const angle = Number.isFinite(m.bearing_before) && Number.isFinite(m.bearing_after) ? Math.round(norm(m.bearing_after - m.bearing_before)) : 0;
+    const name = m.street_names?.[0] || m.begin_street_names?.[0];
+    out.push({ i, cmd, exit: cmd === 14 ? Number(m.roundabout_exit_count) || 0 : 0, angle, ...(name && { name: String(name).slice(0, 100) }) });
+  }
+  return out;
+}
+
 export const valhalla = {
   id: 'valhalla',
   name: 'Valhalla',
@@ -142,16 +174,20 @@ export const valhalla = {
     } };
     const data = await post('route', {
       locations: points.map(p => ({ lat: p.lat, lon: p.lon })),
-      costing, costing_options: costingOptions, directions_type: 'none', elevation_interval: ELEVATION_INTERVAL,
+      // Manöver ohne Anweisungstexte (die baut navigation.js auf Deutsch): Typ, Straße, Richtung und Punkt genügen
+      costing, costing_options: costingOptions, directions_type: 'maneuvers', elevation_interval: ELEVATION_INTERVAL,
     }, signal);
     // Mehrere Teilstücke (legs) zu einer Linie verbinden; der erste Punkt eines Teilstücks = letzter des vorigen
     let coords = [];
+    const turns = [];
     for (const leg of data.trip.legs) {
       const part = withElevation(decodePolyline(leg.shape), leg.elevation, leg.elevation_interval || ELEVATION_INTERVAL);
+      const offset = coords.length ? coords.length - 1 : 0;
+      for (const t of valhallaTurns(leg.maneuvers, part.length)) turns.push({ ...t, i: t.i + offset });
       coords = coords.length ? coords.concat(part.slice(1)) : part;
     }
     const shape = data.trip.legs.length === 1 ? data.trip.legs[0].shape : null;
     const segments = shape ? await segmentsFor(shape, costing, coords, signal) : [];
-    return { coords, segments };
+    return { coords, segments, turns };
   },
 };

@@ -43,12 +43,19 @@ interface Waypoint {
   id?: string;
 }
 
-/** Abbiegehinweis von BRouter (js/routing/brouter.js parseTurns): Punkt in `coords`, Befehl, Ausfahrt im Kreisel, Winkel */
+/**
+ * Abbiegehinweis: Punkt in `coords`, Befehl (BRouter-Nummern, js/routing/brouter.js parseTurns; Valhalla und ORS
+ * werden darauf übersetzt), Ausfahrt im Kreisel, Winkel (rechts positiv)
+ */
 interface Turn {
   i: number;
   cmd: number;
   exit?: number;
   angle?: number;
+  /** Straße, auf die man abbiegt (Valhalla, ORS; BRouter kennt keine Namen) */
+  name?: string;
+  /** aus der Form eines importierten Wegs abgeleitet (deriveTurns in routeGeometry.js): ungenauer, nicht im FIT-Kurs */
+  derived?: boolean;
 }
 
 interface Route {
@@ -65,7 +72,7 @@ interface Route {
   fallback?: string;
   /** Meter je BRouter-Server ({own, 'brouter.de'}) */
   servers?: Record<string, number>;
-  /** Abbiegehinweise (nur BRouter), für den FIT-Kurs */
+  /** Abbiegehinweise (BRouter, Valhalla, ORS; aus der Form bei importierten Wegen) für FIT-Kurs und Navigation */
   turns?: Turn[];
   /** importierter GPX-Weg (trackRoute) */
   track?: boolean;

@@ -152,3 +152,52 @@ export function insertWaypoints(base, items) {
   });
   return wps;
 }
+
+// ---------- Abbiegehinweise aus der Form ----------
+
+/** Fenster (m) vor und nach einer Ecke, über das die Richtung gemessen wird – kürzer zählt GPS-Zacken mit */
+const CORNER_SPAN = 15;
+/** Ab dieser Richtungsänderung (Grad) wird aus der Form ein Hinweis; flachere Kurven folgen der Straße */
+const CORNER_MIN = 55;
+
+const bearing = (a, b) => {
+  const dy = b[0] - a[0], dx = (b[1] - a[1]) * Math.cos((a[0] + b[0]) * Math.PI / 360);
+  return Math.atan2(dx, dy) * 180 / Math.PI;
+};
+const norm = d => ((d + 540) % 360) - 180;
+
+/**
+ * Abbiegehinweise aus der Form der Route, für Wege ohne eigene (importiertes GPX) → [{i, cmd, exit, angle,
+ * derived: true}] wie parseTurns (routing/brouter.js); `route` braucht nur coords, cum und distance. An jeder Ecke
+ * wird die Richtung 15 m davor mit der 15 m danach verglichen; von mehreren Punkten einer Ecke zählt der mit dem
+ * größten Winkel. Ein Versatz (links und wenige Meter später rechts) hebt sich dabei auf. Grob, aber besser als nichts:
+ * Eine enge Kurve ohne Abzweig kann einen Hinweis bekommen, eine Abzweigung im spitzen Winkel keinen.
+ * @param {{coords: Coord[], cum: number[], distance: number}} route
+ * @returns {Turn[]}
+ */
+export function deriveTurns(route) {
+  const { coords, cum } = route;
+  // Punkt genau `d` m ab Start auf der Linie – ein Routenpunkt wäre bei langen geraden Stücken die Ecke selbst
+  const at = d => {
+    const j = Math.min(coords.length - 1, Math.max(1, indexAtDistance(route, d)));
+    const t = Math.min(1, Math.max(0, (d - cum[j - 1]) / ((cum[j] - cum[j - 1]) || 1)));
+    return [coords[j - 1][0] + (coords[j][0] - coords[j - 1][0]) * t, coords[j - 1][1] + (coords[j][1] - coords[j - 1][1]) * t];
+  };
+  const found = [];
+  for (let i = 1; i < coords.length - 1; i++) {
+    if (cum[i] < CORNER_SPAN || cum[i] > route.distance - CORNER_SPAN) continue;
+    const angle = norm(bearing(coords[i], at(cum[i] + CORNER_SPAN)) - bearing(at(cum[i] - CORNER_SPAN), coords[i]));
+    if (Math.abs(angle) < CORNER_MIN) continue;
+    const last = found[found.length - 1];
+    if (last && cum[i] - cum[last.i] < 2 * CORNER_SPAN) {
+      if (Math.abs(angle) > Math.abs(last.angle)) Object.assign(last, { i, angle });
+      continue;
+    }
+    found.push({ i, angle });
+  }
+  return found.map(({ i, angle }) => {
+    const a = Math.abs(angle), left = angle < 0;
+    const cmd = a < 75 ? (left ? 3 : 6) : a < 140 ? (left ? 2 : 5) : (left ? 4 : 7);
+    return { i, cmd, exit: 0, angle: Math.round(angle), derived: true };
+  });
+}

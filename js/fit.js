@@ -5,8 +5,8 @@
  *
  * Inhalt: file_id (Typ Kurs), course (Name, Radfahren), lap (Länge, Höhenmeter, Dauer), event Start, je
  * Routenpunkt ein record (Position, Höhe, Strecke, Zeit), event Ende und die course_points: Verpflegung, Wasser,
- * Übernachtungen, Zwischenstopps (aus routeWaypoints in gpx.js, wie im GPX) und die Abbiegehinweise von BRouter
- * (route.turns, nur mit BRouter berechnete Routen; importierte GPX-Wege und ORS haben keine).
+ * Übernachtungen, Zwischenstopps (aus routeWaypoints in gpx.js, wie im GPX) und die Abbiegehinweise (route.turns
+ * von BRouter, Valhalla oder ORS; die aus der Form importierter GPX-Wege abgeleiteten nicht).
  *
  * Die Zeiten sind die des „virtuellen Partners“: gleichmäßig über die geschätzte Fahrzeit verteilt (`seconds`,
  * dieselbe Schätzung wie „Reine Fahrzeit“). Reines Modul ohne DOM – unit-getestet (tests/unit/fit.test.mjs).
@@ -156,11 +156,13 @@ export function coursePoints(route, range, i0, i1) {
     return { i, lat: p.lat, lon: p.lon, type: KIND[p.kind] ?? POINT.generic, name: p.name };
   });
   for (const t of route.turns || []) {
-    if (t.i <= i0 || t.i >= i1) continue;
-    const [type, name] = t.cmd === 14 || t.cmd === 15 ? roundabout(t) : TURN[t.cmd] || [];
+    // Aus der Form abgeleitete Hinweise (importierte Wege) sind zu ungenau für ein Gerät, das sie ankündigt
+    if (t.i <= i0 || t.i >= i1 || t.derived) continue;
+    const [type, label] = t.cmd === 14 || t.cmd === 15 ? roundabout(t) : TURN[t.cmd] || [];
     if (type == null) continue;
     const [lat, lon] = route.coords[t.i];
-    points.push({ i: t.i - i0, lat, lon, type, name });
+    // Mit Straßenname (Valhalla, ORS), soweit er ins Feld passt: „Links: Hauptstraße“
+    points.push({ i: t.i - i0, lat, lon, type, name: t.name ? `${label}: ${t.name}` : label });
   }
   return points.sort((a, b) => a.i - b.i);
 }

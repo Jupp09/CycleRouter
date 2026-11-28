@@ -15,7 +15,8 @@ async function request(bike, body, signal) {
     res = await fetch(`${ENDPOINT}/${PROFILES[bike]}/geojson`, {
       method: 'POST',
       headers: { Authorization: key, 'Content-Type': 'application/json', Accept: 'application/geo+json' },
-      body: JSON.stringify({ elevation: true, instructions: false, extra_info: ['surface', 'waytype'], ...body }),
+      // Anweisungen nur für Typ, Straßennamen und Punkt (orsTurns); die Texte baut navigation.js auf Deutsch
+      body: JSON.stringify({ elevation: true, instructions: true, extra_info: ['surface', 'waytype'], ...body }),
       signal,
     });
   } catch (e) {
@@ -34,7 +35,32 @@ async function request(bike, body, signal) {
 
   const feature = data.features[0];
   const coords = feature.geometry.coordinates.map(([lon, lat, ele]) => [lat, lon, ele ?? null]);
-  return { coords, segments: parseExtras(feature.properties.extras, coords.length) };
+  return { coords, segments: parseExtras(feature.properties.extras, coords.length), turns: orsTurns(feature.properties.segments, coords.length) };
+}
+
+/**
+ * ORS-Schritttyp → BRouter-Befehl (parseTurns in brouter.js). Fehlende Typen sind keine Hinweise: geradeaus (6),
+ * Ausfahrt aus dem Kreisverkehr (8, die Ausfahrt steht schon in der Einfahrt), Ziel (10), Abfahrt (11).
+ */
+const STEP = { 0: 2, 1: 5, 2: 4, 3: 7, 4: 3, 5: 6, 7: 14, 9: 11, 12: 8, 13: 9 };
+/** Ungefährer Winkel je Befehl – ORS nennt keinen; fit.js braucht ihn nur für die Richtung im Kreisverkehr */
+const ANGLE = { 2: -90, 3: -45, 4: -135, 5: 90, 6: 45, 7: 135, 8: -20, 9: 20, 11: 180, 14: 0 };
+
+/**
+ * Schritte aller Abschnitte (properties.segments[].steps) → [{i, cmd, exit, angle, name?}]. `way_points[0]` ist
+ * der Punkt des Manövers in der ganzen Route; `name` die Straße danach („-“ heißt: ohne Namen).
+ * @returns {Turn[]}
+ */
+export function orsTurns(segments, count) {
+  const out = [];
+  for (const step of (segments || []).flatMap(s => s.steps || [])) {
+    const cmd = STEP[step.type];
+    const i = step.way_points?.[0];
+    if (cmd == null || !Number.isInteger(i) || i <= 0 || i >= count - 1) continue;
+    const name = step.name && step.name !== '-' ? String(step.name).slice(0, 100) : null;
+    out.push({ i, cmd, exit: cmd === 14 ? Number(step.exit_number) || 0 : 0, angle: ANGLE[cmd], ...(name && { name }) });
+  }
+  return out;
 }
 
 /** ORS-extras ([[fromIdx, toIdx, code], …] je Merkmal) zu gemeinsamen Abschnitten zusammenführen. */

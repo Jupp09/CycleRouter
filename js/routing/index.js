@@ -4,6 +4,7 @@ import { valhalla } from './valhalla.js';
 import { routingNotice } from './notice.js';
 import { computeStats, haversine, formatKm } from '../utils.js';
 import { mergeSegments } from '../surfaces.js';
+import { deriveTurns } from '../routeGeometry.js';
 
 export { onRoutingNotice } from './notice.js';
 
@@ -51,19 +52,32 @@ export function trackRoute(coords, waypoints, segments = null) {
   segments = segments?.length ? segments : [{ from: 0, to: coords.length - 1, surface: 'unknown', waytype: 'other' }];
   waypoints[0].trackAt = { coords, segments, i: 0 };
   waypoints.at(-1).trackAt = { coords, segments, i: coords.length - 1 };
-  return { ...withStats({ coords, segments }, waypoints), track: true };
+  const turns = turnsOfTrack(coords);
+  return { ...withStats({ coords, segments }, waypoints), ...(turns.length && { turns }), track: true };
+}
+
+/** Abbiegehinweise je importiertem Weg (aus seiner Form, deriveTurns, also `derived`), einmal berechnet */
+const trackTurns = new WeakMap();
+function turnsOfTrack(coords) {
+  if (!trackTurns.has(coords)) trackTurns.set(coords, deriveTurns({ coords, ...computeStats(coords) }));
+  return trackTurns.get(coords);
 }
 
 /** Liegen beide Punkte in dieser Reihenfolge auf demselben importierten Weg? */
 const onTrack = (a, b) => !!a.trackAt && !!b.trackAt && a.trackAt.coords === b.trackAt.coords && b.trackAt.i > a.trackAt.i;
 
-/** Ausschnitt eines importierten Wegs als Teilstück (samt dem Teil seiner Segmente). */
+/**
+ * Ausschnitt eines importierten Wegs als Teilstück (samt dem Teil seiner Segmente). Abbiegehinweise kommen aus
+ * der Form des ganzen Wegs – so fehlt keine Ecke, die an einer Schnittstelle liegt – und sind `derived` (der
+ * FIT-Kurs lässt sie weg, die Navigation nutzt sie). Die Abstecher zu Stopps bringen die des Diensts mit.
+ */
 function trackLeg(a, b) {
   const { coords, segments } = a.trackAt, from = a.trackAt.i, to = b.trackAt.i;
   return {
     coords: coords.slice(from, to + 1),
     segments: segments.filter(s => s.to > from && s.from < to)
       .map(s => ({ ...s, from: Math.max(s.from, from) - from, to: Math.min(s.to, to) - from })),
+    turns: turnsOfTrack(coords).filter(t => t.i > from && t.i < to).map(t => ({ ...t, i: t.i - from })),
   };
 }
 

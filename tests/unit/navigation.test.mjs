@@ -3,7 +3,8 @@
 import { test } from 'node:test';
 import assert from 'node:assert/strict';
 import { readFileSync } from 'node:fs';
-import { createNavigator, deriveTurns, distanceSpeech, distanceText, turnText } from '../../js/navigation.js';
+import { createNavigator, distanceSpeech, distanceText, turnText } from '../../js/navigation.js';
+import { deriveTurns } from '../../js/routeGeometry.js';
 import { approxDist, computeStats, destination, indexAtDistance, seededRandom } from '../../js/utils.js';
 
 const fx = JSON.parse(readFileSync(new URL('./fixtures/nav-bonn.json', import.meta.url), 'utf8'));
