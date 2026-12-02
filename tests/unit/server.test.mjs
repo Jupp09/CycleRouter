@@ -94,6 +94,14 @@ test('Passwort-Hash: alte Einstellungen bleiben gültig und werden zum Umstellen
   assert.ok(needsRehash('bcrypt$irgendwas'));
 });
 
+test('Passwort-Hash: unvollständige gespeicherte Hashes passen nie', async () => {
+  // Ohne den Guard ergäbe ein leerer Hash zwei 0-Byte-Puffer, und timingSafeEqual(leer, leer) wäre true
+  for (const stored of ['scrypt$16384$8$5$$', 'scrypt$16384$8$5$c2FsdA==$', 'scrypt$16384$8$5$$aGFzaA==', 'scrypt', '', null]) {
+    assert.equal(await verifyPassword('', stored), false, String(stored));
+    assert.equal(await verifyPassword('irgendwas', stored), false, String(stored));
+  }
+});
+
 test('Fehlerberichte: keine Orte im Log', () => {
   const text = 'Fehler bei 53.07512,8.80777 in https://cyclorouter.de/#v=1&s=53.07512,8.80777,Bremen und /js/a.js?x=1';
   const out = scrub(text, 500);

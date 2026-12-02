@@ -47,5 +47,12 @@ export function checkOrigin(req) {
   if (originHost !== requestHost(req)) throw new HttpError(403, 'Fremde Herkunft');
 }
 
-/** Host, unter dem der Browser diese Seite aufgerufen hat (hinter einem Proxy aus X-Forwarded-Host). */
+/**
+ * Host, unter dem der Browser diese Seite aufgerufen hat (hinter einem Proxy aus X-Forwarded-Host). Dass der Wert
+ * aus einem vom Client setzbaren Header kommt, ist für den CSRF-Abgleich in checkOrigin unbedenklich: Bei einer
+ * Anfrage von fremder Seite sendet der Browser des Opfers X-Forwarded-Host nicht selbst – im Betrieb setzt ihn
+ * der eigene Proxy (Plesk/nginx). Wer den Header selbst setzt, schickt die Anfrage ohnehin direkt und braucht
+ * keinen CSRF. Nicht für Entscheidungen verwenden, bei denen ein gefälschter Host schaden könnte (z. B. Links in
+ * Mails – dafür PUBLIC_URL, siehe feedbackApi.mjs notifyText).
+ */
 export const requestHost = req => req.headers['x-forwarded-host'] || req.headers.host;

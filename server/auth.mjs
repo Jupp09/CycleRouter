@@ -59,8 +59,12 @@ export async function hashPassword(password) {
 
 export async function verifyPassword(password, stored) {
   const [alg, N, r, p, salt, hash] = String(stored).split('$');
-  if (alg !== 'scrypt') return false;
+  // Alle Teile müssen vorhanden sein: Ein leerer gespeicherter Hash ergäbe sonst zwei 0-Byte-Puffer, und
+  // timingSafeEqual(leer, leer) wäre `true`. Ein echter Hash hat immer Salt und Hash (pw_hash ist NOT NULL und
+  // kommt nur aus hashPassword) – der Guard ist Vorsorge, kein Pfad führt heute hierher mit Leerwerten.
+  if (alg !== 'scrypt' || !salt || !hash) return false;
   const expected = Buffer.from(hash, 'base64');
+  if (!expected.length) return false;
   const actual = await scryptAsync(password, Buffer.from(salt, 'base64'), expected.length, { N: +N, r: +r, p: +p });
   return timingSafeEqual(actual, expected);
 }
@@ -256,6 +260,9 @@ export async function currentUser(req) {
  * Darf dieses Konto die Rückmeldungen verwalten (server/feedbackApi.mjs)? ADMIN_USERS in .env: Benutzernamen,
  * durch Kommas getrennt, Groß/Klein egal. Bei jedem Aufruf gelesen, damit eine Änderung nach dem Neustart gilt
  * und Tests ihn setzen können. Ohne ADMIN_USERS gibt es keine Verwaltung.
+ * Wichtig im Betrieb: Das Konto zu jedem Namen in ADMIN_USERS muss es schon geben. Ist ein Name noch frei, kann
+ * ihn jeder registrieren und bekommt damit die Verwaltungsrechte (Feedback samt E-Mail/Routen-Link, Serverstatus) –
+ * also erst das Konto anlegen, dann den Namen eintragen (steht auch in .env.example).
  * @param {string} username
  */
 export function isAdmin(username) {
