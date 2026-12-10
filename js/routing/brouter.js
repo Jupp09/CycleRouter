@@ -1,7 +1,7 @@
 import { classifyOsmTags, mergeSegments } from '../surfaces.js';
 import { haversine } from '../utils.js';
 import { routingNotice } from './notice.js';
-import { sleep, withTimeout } from '../shared.js';
+import { sleep, withTimeout, LONG_LEG_M } from '../shared.js';
 
 /** Hochladen eines Profils: Ohne Zeitlimit hinge bei einem hängenden brouter.de jede Berechnung mit EuroVelo. */
 const UPLOAD_TIMEOUT = 20000;
@@ -78,14 +78,14 @@ const OWN_SEARCH_BY_PROFILE = { gravel: { pass1coefficient: 2 } };
  * läuft auf einem Kern, und die Breite der Suche wächst mit der Länge. Gemessen 11/2026 (2 vCPU, Kosten zu 1,2):
  * Bremen → München Trekking 34,9 → 10,4 s (+1,0 %), Rennrad 51,9 → 24,7 s (+0,6 %); Köln → Frankfurt Trekking
  * 7,0 → 4,2 s (+0,7 %), Rennrad 8,0 → 5,5 s (+0,2 %). 1,5 wäre noch schneller, aber bis +2,8 %; 2 ergab
- * bis zu 40 % mehr Anstieg. Unter 100 km Luftlinie dauert die Suche ohnehin nur wenige Sekunden.
+ * bis zu 40 % mehr Anstieg. Unter 100 km Luftlinie (LONG_LEG_M in js/shared.js, auch vom Proxy genutzt) dauert
+ * die Suche ohnehin nur wenige Sekunden.
  */
-const LONG_LEG = 100_000;
 const LONG_SEARCH = { pass1coefficient: 1.4 };
 
 /** Suchparameter für den eigenen Server je Profil und Luftlinie des Teilstücks (erster bis letzter Punkt). */
 export function ownSearch(profile, points) {
-  const long = points.length > 1 && haversine(points[0], points.at(-1)) >= LONG_LEG;
+  const long = points.length > 1 && haversine(points[0], points.at(-1)) >= LONG_LEG_M;
   return { ...OWN_SEARCH, ...(long && LONG_SEARCH), ...OWN_SEARCH_BY_PROFILE[profile] };
 }
 

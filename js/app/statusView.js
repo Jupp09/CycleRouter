@@ -106,12 +106,25 @@ function mailPart(m) {
 
 function brouterPart(b, stats) {
   if (!b?.enabled) return section('Eigener BRouter', el('p', '', 'Nicht eingerichtet (BROUTER_URL) – alle Routen rechnet brouter.de.'));
+  const places = n => `${n} ${n === 1 ? 'Platz' : 'Plätzen'}`;
   const live = el('p', b.downUntil ? 'warn' : '', b.downUntil
     ? `Gerade nicht erreichbar – Anfragen gehen bis ${formatClock(new Date(b.downUntil))} an brouter.de.`
-    : `Gerade ${b.active} von ${b.parallel} ${b.parallel === 1 ? 'Platz' : 'Plätzen'} belegt, ${b.waiting} wartend.`);
+    : `Gerade ${b.active} von ${places(b.parallel)} belegt, ${b.waiting} wartend.`);
+  // Mehrere Server (brouterProxy.mjs): je Server belegt bzw. nicht erreichbar; „lange Strecken“ = BROUTER_LONG
+  const servers = (b.backends?.length ?? 0) > 1 ? el('ul', 'status-servers') : null;
+  for (const s of servers ? b.backends : []) {
+    servers.append(el('li', s.downUntil ? 'warn' : '', `${s.name}${s.long ? ' (lange Strecken zuerst)' : ''}: `
+      + (s.downUntil ? `nicht erreichbar bis ${formatClock(new Date(s.downUntil))}` : `${s.active} von ${places(s.parallel)} belegt`)));
+  }
   const row = (label, key) => [label, ...WINDOWS.map(w => stats[w].outcomes[key] || 0)];
+  const names = [...new Set(WINDOWS.flatMap(w => Object.keys(stats[w].backends || {})))];
+  const perServer = names.map(name => [`davon ${name}`, ...WINDOWS.map(w => {
+    const s = stats[w].backends?.[name];
+    return s ? `${s.count} (Median ${sec(s.median)})` : '0';
+  })]);
   const rows = [
     ['Anfragen', ...WINDOWS.map(w => stats[w].count)],
+    ...perServer,
     row('beantwortet', 'ok'),
     row('abgelehnt (Punkt nicht erreichbar)', 'rejected'),
     row('Fehler von BRouter', 'error'),
@@ -124,7 +137,7 @@ function brouterPart(b, stats) {
   ];
   const note = el('p', 'hint', '„Abgebrochen“ heißt meist: Das Zeitlimit des Webservers vor der App (nginx) war erreicht, '
     + 'bevor BRouter fertig war – typisch für sehr lange Strecken. Der Browser rechnet dann mit brouter.de weiter.');
-  return section('Eigener BRouter', live, table('Anfragen an den eigenen BRouter', rows), note);
+  return section('Eigener BRouter', live, ...(servers ? [servers] : []), table('Anfragen an den eigenen BRouter', rows), note);
 }
 
 function routesPart(stats) {

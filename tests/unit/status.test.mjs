@@ -21,6 +21,19 @@ test('summarizeBrouter: je Ergebnis gezählt, Dauer ohne „Warteschlange voll�
   assert.equal(s.median, 3000);
   assert.equal(s.max, 180_000);
   assert.deepEqual(summarizeBrouter([], 0), { count: 0, outcomes: {}, median: null, p95: null, max: null });
+  assert.equal(s.backends, undefined, 'mit nur einem Server keine Aufteilung');
+});
+
+test('summarizeBrouter: mit mehreren Servern Anzahl und Median je Server', () => {
+  const now = 1_000_000_000;
+  const list = [
+    { t: now - 3000, ms: 2000, outcome: 'ok', b: 'vserver' },
+    { t: now - 2000, ms: 4000, outcome: 'ok', b: 'vserver' },
+    { t: now - 1000, ms: 9000, outcome: 'ok', b: 'eos' },
+    { t: now - 500, ms: 1, outcome: 'full' }, // Warteschlange voll: kein Server
+  ];
+  const s = summarizeBrouter(list, 0);
+  assert.deepEqual(s.backends, { vserver: { count: 2, median: 4000 }, eos: { count: 1, median: 9000 } });
 });
 
 test('summarizeRoutes: Dienste nur bei Erfolg, Fehler je Art', () => {

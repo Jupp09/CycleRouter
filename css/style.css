@@ -857,6 +857,8 @@ html.riding .leaflet-top { display: none; }
 .status-section h3 { font-size: 1rem; margin: 0 0 6px; }
 .status-section p { margin: 4px 0; font-size: 0.875rem; }
 .status-section .warn { color: var(--warn-text, var(--text)); font-weight: 600; }
+/* Mehrere eigene BRouter-Server: je Server eine Zeile (statusView.js brouterPart) */
+.status-servers { margin: 4px 0 8px; padding-left: 1.2em; font-size: 0.875rem; }
 .status-table { width: 100%; border-collapse: collapse; font-size: 0.8125rem; font-variant-numeric: tabular-nums; }
 .status-table th, .status-table td { padding: 4px 6px; border-bottom: 1px solid var(--line, var(--field-border)); text-align: right; }
 .status-table th:first-child, .status-table td:first-child { text-align: left; }

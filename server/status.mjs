@@ -92,9 +92,10 @@ export function registerStatus(name, fn) {
  * Ergebnis einer Anfrage an den eigenen BRouter: 'ok', 'rejected' (BRouter antwortet 4xx, z. B. Punkt abseits
  * jeder Straße), 'error' (5xx), 'unreachable', 'full' (Warteschlange voll) oder 'gone' (der Browser hat nicht
  * mehr gewartet – meist das Zeitlimit des Webservers vor Node bei sehr langen Strecken).
+ * `backend`: Name (Host) des Servers, der gerechnet hat, wenn mehrere eingerichtet sind (brouterProxy.mjs).
  */
-export function noteBrouter(ms, outcome, now = Date.now()) {
-  push(brouterLog, { t: now, ms, outcome });
+export function noteBrouter(ms, outcome, now = Date.now(), backend = null) {
+  push(brouterLog, { t: now, ms, outcome, ...(backend && { b: backend }) });
 }
 
 /** Erlaubte Fehlerarten einer Routenberechnung aus dem Browser (POST /api/route-stats) */
@@ -143,13 +144,24 @@ export function noteClientError({ kind, message, where, browser }, now = Date.no
 /** Wert an Stelle p (0–1) einer sortierten Liste */
 const quantile = (sorted, p) => (sorted.length ? sorted[Math.min(sorted.length - 1, Math.floor(p * sorted.length))] : null);
 
-/** BRouter-Anfragen eines Zeitraums: Anzahl je Ergebnis und Dauer (Median, 95 %, längste) der beantworteten */
+/**
+ * BRouter-Anfragen eines Zeitraums: Anzahl je Ergebnis und Dauer (Median, 95 %, längste) der beantworteten.
+ * Mit mehreren Servern zusätzlich `backends`: je Server Anzahl und Median der Dauer (nur Anfragen, die einen
+ * Server erreicht haben – „Warteschlange voll“ hat keinen).
+ */
 export function summarizeBrouter(list, since) {
   const recent = list.filter(e => e.t >= since);
   const outcomes = {};
   for (const e of recent) outcomes[e.outcome] = (outcomes[e.outcome] || 0) + 1;
   const ms = recent.filter(e => e.outcome !== 'full').map(e => e.ms).sort((a, b) => a - b);
-  return { count: recent.length, outcomes, median: quantile(ms, 0.5), p95: quantile(ms, 0.95), max: ms.at(-1) ?? null };
+  const byBackend = {};
+  for (const e of recent) if (e.b) (byBackend[e.b] ??= []).push(e.ms);
+  const backends = Object.fromEntries(Object.entries(byBackend).map(([name, list]) => {
+    const sorted = list.sort((a, b) => a - b);
+    return [name, { count: sorted.length, median: quantile(sorted, 0.5) }];
+  }));
+  return { count: recent.length, outcomes, median: quantile(ms, 0.5), p95: quantile(ms, 0.95), max: ms.at(-1) ?? null,
+    ...(Object.keys(backends).length && { backends }) };
 }
 
 /** Routen aus den Browsern: Anzahl, je Dienst (eine Route kann mehrere haben), Fehler je Art, Median der Dauer */

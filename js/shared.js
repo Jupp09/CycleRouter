@@ -19,6 +19,13 @@ export const MODES = ['ab', 'distance', 'loop'];
 export const BIKES = ['road', 'gravel', 'trekking', 'ebike'];
 
 /**
+ * Ab dieser Luftlinie (m, erster bis letzter Punkt) gilt ein BRouter-Teilstück als lang: Der Browser lässt es den
+ * eigenen Server breiter suchen (ownSearch in js/routing/brouter.js), und der Proxy schickt es bevorzugt an Server
+ * mit schnellen Kernen (BROUTER_LONG, server/brouterProxy.mjs). Eine Suche läuft auf einem Kern.
+ */
+export const LONG_LEG_M = 100_000;
+
+/**
  * Abbruch durch den Aufrufer (`signal`, optional) oder nach `ms` (dann TimeoutError) – jede Anfrage an einen
  * fremden Dienst bekommt so ein Zeitlimit, damit ein hängender Server nichts blockiert.
  */

@@ -64,6 +64,27 @@ export default async function ({ app, page: newPage, check, step }) {
   await admin.ev(axe + '; true');
   const violations = await admin.ev(`axe.run(document.querySelector('#status-dialog'), { resultTypes: ['violations'] }).then(r => r.violations.map(v => v.id))`);
   check('axe: 0 Verstöße im Dialog', Array.isArray(violations) && !violations.length, JSON.stringify(violations));
+
+  step('Mehrere eigene BRouter-Server');
+  // Wie brouterProxy.mjs mit BROUTER_URL=vServer,eos und BROUTER_LONG=eos meldet
+  registerStatus('brouter', () => ({ enabled: true, parallel: 10, active: 3, waiting: 0, downUntil: null, backends: [
+    { name: 'vserver.example', parallel: 2, active: 2, long: false, downUntil: null },
+    { name: 'eos.example', parallel: 8, active: 1, long: true, downUntil: null },
+  ] }));
+  noteBrouter(2000, 'ok', undefined, 'vserver.example');
+  noteBrouter(9000, 'ok', undefined, 'eos.example');
+  await admin.ev(`document.querySelector('#btn-status-refresh').click(); true`);
+  check('Eine Zeile je Server', await admin.waitFor(`document.querySelectorAll('.status-servers li').length === 2`, 10000));
+  const multi = await admin.ev(`({
+    lines: [...document.querySelectorAll('.status-servers li')].map(li => li.textContent),
+    rows: [...document.querySelectorAll('#status-content tbody tr')].map(r => [r.querySelector('th').textContent, r.children[1].textContent])
+      .filter(([label]) => label.startsWith('davon ')),
+  })`);
+  check('Server mit Belegung, schneller Server gekennzeichnet', multi.lines[0] === 'vserver.example: 2 von 2 Plätzen belegt'
+    && multi.lines[1] === 'eos.example (lange Strecken zuerst): 1 von 8 Plätzen belegt', JSON.stringify(multi.lines));
+  check('Anfragen je Server in der Tabelle', multi.rows.length === 2 && multi.rows.every(([, v]) => /^1 \(Median /.test(v)), JSON.stringify(multi.rows));
+  const violations2 = await admin.ev(`axe.run(document.querySelector('#status-dialog'), { resultTypes: ['violations'] }).then(r => r.violations.map(v => v.id))`);
+  check('axe: 0 Verstöße auch mit mehreren Servern', Array.isArray(violations2) && !violations2.length, JSON.stringify(violations2));
   await admin.ev(`document.querySelector('#status-dialog [data-close]').click(); true`);
   check('Kreuz schließt', !(await admin.ev(`document.querySelector('#status-dialog').open`)));
 
