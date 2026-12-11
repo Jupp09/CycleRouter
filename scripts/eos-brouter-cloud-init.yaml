@@ -1,0 +1,79 @@
+#cloud-config
+# Zweiter BRouter-Server für CycloRouter auf netcup eos (README „Mehrere eigene BRouter-Server“).
+# Image: Debian 13. Platzhalter vor dem Anlegen ersetzen:
+#   __SSH_PUBKEY__    öffentlicher SSH-Schlüssel für den Verwalter-Zugang (Benutzer „cyclo“)
+#   __DOMAIN__        z. B. brouter2.cyclorouter.de (DNS-A-Eintrag auf die öffentliche IP der VM)
+#   __ALLOWED_IPS__   Adressen des Webhostings, von denen die App anfragt (Leerzeichen dazwischen, IPv4 und IPv6)
+# Programm, Profile (samt lookups.dat) und Kartendaten kommen danach per rsync vom ersten BRouter-Server nach
+# /opt/brouter – so sind Version, Profile und Datenstand auf beiden Servern gleich. Der Dienst startet erst,
+# wenn /opt/brouter/brouter.jar da ist (danach: sudo systemctl start brouter).
+users:
+  - name: cyclo
+    groups: [sudo]
+    shell: /bin/bash
+    sudo: "ALL=(ALL) NOPASSWD:ALL"
+    lock_passwd: true
+    ssh_authorized_keys:
+      - __SSH_PUBKEY__
+ssh_pwauth: false
+disable_root: true
+package_update: true
+package_upgrade: true
+packages:
+  - openssh-server # fehlt im Debian-Image, ohne es keine SSH-Verbindung
+  - openjdk-21-jre-headless
+  - caddy
+  - rsync
+  - unattended-upgrades
+write_files:
+  - path: /etc/default/brouter
+    content: |
+      # Threads = vCPUs (in der .env der App: BROUTER_PARALLEL). Heap für C8-8 (8 GB RAM): Der Rest bleibt dem
+      # Dateicache der Kartendaten. Beim Kopieren mit den Einstellungen des ersten Servers vergleichen.
+      MAXTHREADS=8
+      JAVA_OPTS="-Xmx5g -Xms1g -DmaxRunningTime=300 -DuseRFCMimeType=false -DusePOSTRequests=false"
+  - path: /etc/systemd/system/brouter.service
+    content: |
+      [Unit]
+      Description=BRouter (CycloRouter, zweiter Server)
+      After=network-online.target
+      Wants=network-online.target
+      # Erst starten, wenn Programm und Kartendaten vom ersten Server kopiert sind
+      ConditionPathExists=/opt/brouter/brouter.jar
+
+      [Service]
+      User=brouter
+      Group=brouter
+      EnvironmentFile=/etc/default/brouter
+      WorkingDirectory=/opt/brouter
+      # Nur auf localhost: Von außen erreichbar ist allein Caddy (HTTPS, nur für das Webhosting)
+      ExecStart=/bin/sh -c 'exec java $JAVA_OPTS -cp /opt/brouter/brouter.jar btools.server.RouteServer /opt/brouter/segments4 /opt/brouter/profiles2 /opt/brouter/customprofiles 17777 $MAXTHREADS 127.0.0.1'
+      Restart=on-failure
+      RestartSec=10
+
+      [Install]
+      WantedBy=multi-user.target
+  # Erst nach der Paketinstallation schreiben (defer) – sonst kollidiert die Datei mit der des Pakets
+  - path: /etc/caddy/Caddyfile
+    defer: true
+    content: |
+      __DOMAIN__ {
+        encode zstd gzip
+        # Nur die App (Webhosting) darf rechnen lassen; alle anderen bekommen 403
+        @app remote_ip __ALLOWED_IPS__
+        handle @app {
+          reverse_proxy 127.0.0.1:17777
+        }
+        respond 403
+      }
+runcmd:
+  # lock_passwd setzt das Passwort auf „!“ – das OpenSSH in Debian 13 lässt solche Konten auch mit Schlüssel nicht
+  # herein („account is locked“). „*“ heißt: kein gültiges Passwort, aber nicht gesperrt.
+  - [usermod, -p, "*", cyclo]
+  - [useradd, --system, --home-dir, /opt/brouter, --shell, /usr/sbin/nologin, brouter]
+  # cyclo kopiert die Dateien hinein (rsync), brouter liest sie; hochgeladene Profile schreibt nur brouter
+  - [install, -d, -o, cyclo, -g, brouter, -m, "2775", /opt/brouter]
+  - [install, -d, -o, brouter, -g, brouter, -m, "0755", /opt/brouter/customprofiles]
+  - [systemctl, daemon-reload]
+  - [systemctl, enable, brouter.service]
+  - [systemctl, restart, caddy]
