@@ -28,10 +28,11 @@ packages:
 write_files:
   - path: /etc/default/brouter
     content: |
-      # Threads = vCPUs (in der .env der App: BROUTER_PARALLEL). Heap für C8-8 (8 GB RAM): Der Rest bleibt dem
-      # Dateicache der Kartendaten. Beim Kopieren mit den Einstellungen des ersten Servers vergleichen.
+      # Wie auf dem ersten Server (ParallelGC, AlwaysPreTouch, memoryClass 512 ≈ 512 MB je Suche), Heap für 8 Threads
+      # auf C8-8 (8 GB RAM); der Rest bleibt dem Dateicache der Kartendaten.
+      # Threads = vCPUs (in der .env der App: BROUTER_PARALLEL=…,8)
       MAXTHREADS=8
-      JAVA_OPTS="-Xmx5g -Xms1g -DmaxRunningTime=300 -DuseRFCMimeType=false -DusePOSTRequests=false"
+      JAVA_OPTS="-Xms5g -Xmx5g -XX:+UseParallelGC -XX:+AlwaysPreTouch -DmaxRunningTime=300 -DmemoryClass=512"
   - path: /etc/systemd/system/brouter.service
     content: |
       [Unit]
@@ -46,8 +47,10 @@ write_files:
       Group=brouter
       EnvironmentFile=/etc/default/brouter
       WorkingDirectory=/opt/brouter
-      # Nur auf localhost: Von außen erreichbar ist allein Caddy (HTTPS, nur für das Webhosting)
-      ExecStart=/bin/sh -c 'exec java $JAVA_OPTS -cp /opt/brouter/brouter.jar btools.server.RouteServer /opt/brouter/segments4 /opt/brouter/profiles2 /opt/brouter/customprofiles 17777 $MAXTHREADS 127.0.0.1'
+      # Nur auf localhost: Von außen erreichbar ist allein Caddy (HTTPS, nur für das Webhosting).
+      # „customprofiles“ relativ angeben: BRouter hängt diesen Pfad an den Profilordner an (hochgeladene Profile
+      # landen in profiles2/customprofiles); ein absoluter Pfad ergab profiles2/opt/…, und jeder Upload scheiterte.
+      ExecStart=/bin/sh -c 'exec java $JAVA_OPTS -cp /opt/brouter/brouter.jar btools.server.RouteServer /opt/brouter/segments4 /opt/brouter/profiles2 customprofiles 17777 $MAXTHREADS 127.0.0.1'
       Restart=on-failure
       RestartSec=10
 
@@ -58,11 +61,16 @@ write_files:
     defer: true
     content: |
       __DOMAIN__ {
-        encode zstd gzip
         # Nur die App (Webhosting) darf rechnen lassen; alle anderen bekommen 403
         @app remote_ip __ALLOWED_IPS__
         handle @app {
-          reverse_proxy 127.0.0.1:17777
+          encode zstd gzip
+          reverse_proxy 127.0.0.1:17777 {
+            transport http {
+              # BRouter rechnet bis zu 300 s (maxRunningTime)
+              response_header_timeout 320s
+            }
+          }
         }
         respond 403
       }
@@ -73,7 +81,8 @@ runcmd:
   - [useradd, --system, --home-dir, /opt/brouter, --shell, /usr/sbin/nologin, brouter]
   # cyclo kopiert die Dateien hinein (rsync), brouter liest sie; hochgeladene Profile schreibt nur brouter
   - [install, -d, -o, cyclo, -g, brouter, -m, "2775", /opt/brouter]
-  - [install, -d, -o, brouter, -g, brouter, -m, "0755", /opt/brouter/customprofiles]
+  - [install, -d, -o, cyclo, -g, brouter, -m, "2775", /opt/brouter/profiles2]
+  - [install, -d, -o, brouter, -g, brouter, -m, "0755", /opt/brouter/profiles2/customprofiles]
   - [systemctl, daemon-reload]
   - [systemctl, enable, brouter.service]
   - [systemctl, restart, caddy]
