@@ -7,6 +7,30 @@
 import { approxDist, sampleRoute, indexAtDistance } from './utils.js';
 
 /**
+ * Teilstück der Route an einer Stelle (z. B. wo die Linie mit der Maus gepackt wurde): Index k des Wegpunkts davor,
+ * die Stelle liegt also zwischen `waypoints[k]` und `waypoints[k + 1]`. Die Stelle ist der nächste Routenpunkt
+ * über die ganze Route – nicht locateOnRoute, das nur den ersten Durchgang fände. Wegpunkte eines importierten
+ * Tracks mit `trackAt` auf genau dieser Linie nehmen ihren Index (bei Rundkursen fände die Suche das Ende am Start).
+ * @param {Route} r
+ * @param {{lat: number, lon: number}} p
+ */
+export function legAt(r, p) {
+  let best = Infinity, idx = 0;
+  for (let j = 0; j < r.coords.length; j++) {
+    const d = approxDist(p.lat, p.lon, r.coords[j][0], r.coords[j][1]);
+    if (d < best) { best = d; idx = j; }
+  }
+  const along = r.cum[idx];
+  const located = locateOnRoute(r, r.waypoints);
+  let k = 0;
+  for (let i = 1; i < r.waypoints.length - 1; i++) {
+    const at = r.waypoints[i].trackAt;
+    if ((at?.coords === r.coords ? r.cum[at.i] : located[i]) <= along) k = i;
+  }
+  return k;
+}
+
+/**
  * Position (m ab Start) jedes Punkts auf der Route, in Reihenfolge der Punkte.
  * Gesucht wird vorwärts ab dem vorherigen Treffer; sobald der Punkt nah war und die Route sich
  * wieder entfernt, gilt er als passiert. Das ist wichtig bei Rundkursen und Hin-und-zurück-Strecken,

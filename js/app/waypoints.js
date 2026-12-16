@@ -8,6 +8,7 @@
 import { route } from '../routing/index.js';
 import { attachSearch, reverse } from '../geocode.js';
 import { haversine } from '../utils.js';
+import { legAt } from '../routeGeometry.js';
 import { announce } from '../announce.js';
 import { state, emit, provider, routeOpts, isLoop, activeVias, originRoute } from './state.js';
 import { $, ui, setStatus } from './dom.js';
@@ -253,15 +254,7 @@ function handleMarkerDrag(index, point) {
     if (!loop && index === wps.length - 1) setPoint('end', point, { silent: true });
     // Start bleibt dasselbe Objekt am Anfang und Ende, damit der Rundkurs als solcher erkannt wird
     if (loop && index === 0) wps[0] = wps[wps.length - 1] = state.start;
-    // Übernachtungen und Verpflegungsstopps werden für die geänderte Route neu gewählt
-    const base = wps.filter(p => !p.stop && !p.stay);
-    if (state.mode === 'ab' && !loop) {
-      base[0] = state.start;
-      base[base.length - 1] = state.end;
-      state.vias = base.slice(1, -1);
-      renderVias();
-    }
-    run(signal => route(provider(), base, routeOpts(), signal), { fit: false });
+    rerouteThrough(wps, loop);
     return;
   }
   // Ohne bearbeitbare Wegpunkte (z. B. ORS-Rundkurs): Start/Ziel versetzen
@@ -273,4 +266,43 @@ function handleMarkerDrag(index, point) {
   }
 }
 
-setMapHandlers({ onClick: handleMapClick, onMarkerDrag: handleMarkerDrag });
+/** Neu berechnen über geänderte Wegpunkte der angezeigten Route; Übernachtungen und Stopps werden neu gewählt. */
+function rerouteThrough(wps, loop) {
+  const base = wps.filter(p => !p.stop && !p.stay);
+  if (state.mode === 'ab' && !loop) {
+    base[0] = state.start;
+    base[base.length - 1] = state.end;
+    state.vias = base.slice(1, -1);
+    renderVias();
+  }
+  run(signal => route(provider(), base, routeOpts(), signal), { fit: false });
+}
+
+/**
+ * Routenlinie wird mit der Maus gepackt: die beiden Wegpunkte um die Stelle für die Vorschau, oder null, wenn sich
+ * dort nichts einfügen lässt (keine Route, ORS-Rundkurs ohne Wegpunkte).
+ */
+function handleRouteDragStart(point) {
+  const r = state.route;
+  if (!r || r.waypoints.length < 2) return null;
+  const k = legAt(r, point);
+  return [r.waypoints[k], r.waypoints[k + 1]];
+}
+
+/**
+ * Routenlinie gezogen: Wo sie losgelassen wurde, entsteht ein Zwischenstopp – im Teilstück, an dem sie gepackt
+ * wurde, nicht an der Stelle mit dem kleinsten Umweg wie bei addVia (die Linie soll dort nachgeben, wo man zog).
+ */
+function handleRouteDrag(grab, drop) {
+  const r = state.route;
+  if (!r || r.waypoints.length < 2) return;
+  checkpoint('Route verschoben');
+  const via = { lat: drop.lat, lon: drop.lon, label: '', manual: true };
+  reverse(via).then(l => { via.label = l; renderVias(); updateMarkers(); });
+  // Kopie: Routen werden nie verändert (Rückgängig); Anfang und Ende bleiben dieselben Objekte (Rundkurs)
+  const wps = r.waypoints.slice();
+  wps.splice(legAt(r, grab) + 1, 0, via);
+  rerouteThrough(wps, isLoop(r));
+}
+
+setMapHandlers({ onClick: handleMapClick, onMarkerDrag: handleMarkerDrag, onRouteDragStart: handleRouteDragStart, onRouteDrag: handleRouteDrag });

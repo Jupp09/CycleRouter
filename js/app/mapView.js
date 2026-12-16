@@ -10,9 +10,9 @@ import { approxDist } from '../utils.js';
 import { state, isLoop, activeVias, activeBreakdown } from './state.js';
 import { $ } from './dom.js';
 
-const handlers = { onClick: null, onMarkerDrag: null };
+const handlers = { onClick: null, onMarkerDrag: null, onRouteDragStart: null, onRouteDrag: null };
 
-/** Reaktion auf Kartenklick und verschobene Marker eintragen. */
+/** Reaktion auf Kartenklick, verschobene Marker und die gezogene Routenlinie eintragen. */
 export function setMapHandlers(h) {
   Object.assign(handlers, h);
 }
@@ -47,6 +47,8 @@ export const map = createMap($('#map'), {
   onClick: point => { routeHover(null); handlers.onClick?.(point); },
   onMarkerDrag: (index, point) => handlers.onMarkerDrag?.(index, point),
   onRouteHover: routeHover,
+  onRouteDragStart: point => handlers.onRouteDragStart?.(point) ?? null,
+  onRouteDrag: (grab, drop) => handlers.onRouteDrag?.(grab, drop),
 });
 // Die Kartenhöhe ändert sich auch ohne Fenster-Änderung (Handy: größer, sobald eine Route da ist; CSS) –
 // Leaflet kennt sonst nur die alte Größe und lässt Kacheln grau

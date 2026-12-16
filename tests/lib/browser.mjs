@@ -204,6 +204,16 @@ async function newPage(send, listeners, { width = 1400, height = 900, mobile = f
     async click(x, y) {
       for (const type of ['mousePressed', 'mouseReleased']) await s('Input.dispatchMouseEvent', { type, x, y, button: 'left', clickCount: 1 });
     },
+    /** Mit gedrückter linker Maustaste von (x0, y0) nach (x1, y1) ziehen, in `steps` Bewegungen. */
+    async drag(x0, y0, x1, y1, { steps = 10 } = {}) {
+      await s('Input.dispatchMouseEvent', { type: 'mouseMoved', x: x0, y: y0 });
+      await s('Input.dispatchMouseEvent', { type: 'mousePressed', x: x0, y: y0, button: 'left', buttons: 1, clickCount: 1 });
+      for (let i = 1; i <= steps; i++) {
+        await s('Input.dispatchMouseEvent', { type: 'mouseMoved', x: x0 + (x1 - x0) * i / steps, y: y0 + (y1 - y0) * i / steps, button: 'left', buttons: 1 });
+        await sleep(16);
+      }
+      await s('Input.dispatchMouseEvent', { type: 'mouseReleased', x: x1, y: y1, button: 'left', buttons: 0, clickCount: 1 });
+    },
     async tap(x, y) {
       await s('Input.dispatchTouchEvent', { type: 'touchStart', touchPoints: [{ x, y }] });
       await s('Input.dispatchTouchEvent', { type: 'touchEnd', touchPoints: [] });

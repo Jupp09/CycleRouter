@@ -491,8 +491,11 @@ button.danger { background: var(--error-bg); color: var(--error-text); border-co
 .leaflet-tile-pane .tiles-calm { filter: saturate(.45) brightness(1.06); }
 /* Kurzzeile, Griff und Aktionsleiste des Blatts: nur auf dem Handy (siehe Mobile), am Rechner steht das Ergebnis daneben */
 .route-summary, .sheet-handle, .sheet-actions { display: none; }
-/* Unsichtbare Trefferfläche über der Route (map.js): zeigt die Stelle im Höhenprofil */
+/* Unsichtbare Trefferfläche über der Route (map.js): zeigt die Stelle im Höhenprofil; mit der Maus lässt sich
+   die Route dort ziehen (Hand), während des Ziehens überall die greifende Hand */
 .leaflet-interactive.route-hit { cursor: crosshair; }
+@media (pointer: fine) { .leaflet-interactive.route-hit { cursor: grab; } }
+.leaflet-container.route-dragging, .leaflet-container.route-dragging .leaflet-interactive { cursor: grabbing; }
 
 /* Trefferfläche der kleinen Marker (js/map.js): sichtbarer Punkt in der Mitte */
 .marker-hit { display: grid; place-items: center; }
