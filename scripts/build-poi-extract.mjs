@@ -4,11 +4,15 @@
 //   node scripts/build-poi-extract.mjs [--out dist] [--work tmp] [--regions germany,austria]
 //                                      [--geojson region=datei.geojsonseq …]   (Test ohne Download/osmium)
 //
-// Ablauf je Land (nacheinander, damit nie mehr als ein Auszug auf der Platte liegt):
-//   1. <land>-latest.osm.pbf von Geofabrik laden (curl)
+// Ablauf (ohne --regions für ganz Europa in einem Stück, mit --regions je Land nacheinander):
+//   1. europe-latest.osm.pbf (gut 35 GB) bzw. <land>-latest.osm.pbf laden (curl)
 //   2. `osmium tags-filter` → nur die benötigten Objekte (samt Knoten für Flächen)
 //   3. `osmium export` → GeoJSON-Zeilen
 //   4. Orte wie bei Overpass einordnen (toPoi) und den Zellen (0,5°) zuordnen
+// Warum Europa am Stück: Geofabrik liefert die Länder-Auszüge seit Ende 2026 nur noch mit etwa 1 MB/s je Download
+// (gemessen, auch außerhalb von GitHub); die knapp 30 GB Länder dauerten so länger als die 6 Stunden, die ein
+// GitHub-Lauf darf (Läufe vom 7. und 14.12.2026 abgebrochen). Europa (wie Deutschland) leitet Geofabrik selbst auf
+// den Spiegel ftp.gwdg.de um, der 30–80 MB/s schafft – das ist mehr Daten, aber in Minuten statt Stunden.
 // Danach entsteht ein Paket aus zwei Dateien:
 //   pois-europe.ndjson.gz  erste Zeile Metadaten, danach eine Zeile je Zelle {cell, layers: {ebene: {kachel: [poi]}}}
 //   pois-europe.json       Kurzbeschreibung (Zeitpunkt, Prüfsumme) – der Server prüft damit, ob es Neues gibt
@@ -19,7 +23,7 @@
 // osmium-tool. Daten: © OpenStreetMap-Mitwirkende (ODbL), Auszüge von Geofabrik.
 import { spawn } from 'node:child_process';
 import { createReadStream, createWriteStream } from 'node:fs';
-import { mkdir, rm, stat, writeFile } from 'node:fs/promises';
+import { mkdir, rm, stat, statfs, writeFile } from 'node:fs/promises';
 import { lines as readLines } from '../server/lines.mjs';
 import { parsePoly } from './poly.mjs';
 import { createGzip } from 'node:zlib';
@@ -174,11 +178,40 @@ async function download(region, pbf) {
 async function processRegion(region) {
   if (givenGeojson.has(region.id)) return readGeojsonSeq(givenGeojson.get(region.id));
   const pbf = join(WORK, `${region.id}.osm.pbf`);
-  const filtered = join(WORK, `${region.id}-pois.osm.pbf`);
-  const geojson = join(WORK, `${region.id}.geojsonseq`);
   try {
     region.geometry = await download(region, pbf);
     log(`${region.id}: ${((await stat(pbf)).size / 1e9).toFixed(2)} GB geladen`);
+    return await filterAndRead(region.id, pbf);
+  } finally {
+    await rm(pbf, { force: true });
+  }
+}
+
+const freeGb = async dir => { const s = await statfs(dir); return (s.bavail * s.bsize) / 1e9; };
+
+/**
+ * Ganz Europa in einem Stück (siehe Kopf der Datei). Die URL aus dem Geofabrik-Index leitet auf den Spiegel um;
+ * curl folgt (-L). Bricht der Download ab, wiederholt curl ihn – bei 35 GB lieber von vorn als gar nicht.
+ */
+async function processEurope(europe) {
+  const pbf = join(WORK, 'europe.osm.pbf');
+  try {
+    log(`Europa wird geladen (${europe.pbf}) – ${(await freeGb(WORK)).toFixed(0)} GB frei`);
+    const t0 = Date.now();
+    await curl(europe.pbf, pbf);
+    const gb = (await stat(pbf)).size / 1e9;
+    log(`Europa: ${gb.toFixed(2)} GB geladen in ${Math.round((Date.now() - t0) / 1000)} s (${(gb * 1000 / ((Date.now() - t0) / 1000)).toFixed(0)} MB/s)`);
+    return await filterAndRead('europe', pbf);
+  } finally {
+    await rm(pbf, { force: true });
+  }
+}
+
+/** Auszug filtern, exportieren und einlesen; der Auszug wird nach dem Filtern gelöscht (Platz). */
+async function filterAndRead(id, pbf) {
+  const filtered = join(WORK, `${id}-pois.osm.pbf`);
+  const geojson = join(WORK, `${id}.geojsonseq`);
+  try {
     const filters = layers.flatMap(l => LAYERS[l].filters);
     await run('osmium', ['tags-filter', pbf, ...filters, '-o', filtered, '--overwrite', '--no-progress']);
     await rm(pbf, { force: true });
@@ -186,7 +219,7 @@ async function processRegion(region) {
       '-x', 'print_record_separator=false', '--geometry-types=point,linestring,polygon', '-o', geojson, '--overwrite', '--no-progress']);
     return await readGeojsonSeq(geojson);
   } finally {
-    await Promise.all([pbf, filtered, geojson].map(f => rm(f, { force: true })));
+    await Promise.all([filtered, geojson].map(f => rm(f, { force: true })));
   }
 }
 
@@ -214,15 +247,19 @@ function bboxOf(polygons) {
 
 /**
  * Zellen, die vollständig in den verarbeiteten Ländern liegen: 9 Prüfpunkte je Zelle (Ecken, Kantenmitten,
- * Mitte) müssen jeweils in mindestens einem Land liegen.
+ * Mitte) müssen jeweils in mindestens einem Land liegen – und, wenn `bound` gegeben ist (Europa am Stück), auch
+ * in dessen Umriss: Länder am Rand (Türkei, Georgien …) reichen womöglich über den Europa-Auszug hinaus.
  */
-function coveredCells(regions) {
-  const shapes = regions.map(r => {
-    const polygons = r.geometry.type === 'Polygon' ? [r.geometry.coordinates] : r.geometry.coordinates;
+function coveredCells(regions, bound = null) {
+  const shapeOf = geometry => {
+    const polygons = geometry.type === 'Polygon' ? [geometry.coordinates] : geometry.coordinates;
     return { polygons, box: bboxOf(polygons) };
-  });
-  const inside = (lon, lat) => shapes.some(({ polygons, box }) =>
-    lat >= box.s && lat <= box.n && lon >= box.w && lon <= box.e && inPolygon(lon, lat, polygons));
+  };
+  const shapes = regions.map(r => shapeOf(r.geometry));
+  const within = ({ polygons, box }, lon, lat) =>
+    lat >= box.s && lat <= box.n && lon >= box.w && lon <= box.e && inPolygon(lon, lat, polygons);
+  const outline = bound && shapeOf(bound);
+  const inside = (lon, lat) => shapes.some(s => within(s, lon, lat)) && (!outline || within(outline, lon, lat));
   const all = { s: Math.min(...shapes.map(x => x.box.s)), n: Math.max(...shapes.map(x => x.box.n)),
     w: Math.min(...shapes.map(x => x.box.w)), e: Math.max(...shapes.map(x => x.box.e)) };
   const out = new Set();
@@ -304,21 +341,42 @@ log(`${regions.length} Regionen: ${regions.map(r => r.id).join(', ')}`);
 await mkdir(WORK, { recursive: true });
 
 const done = [];
-for (const region of regions) {
+let bound = null;
+// Europa am Stück – außer bei ausgewählten Ländern oder Testdaten. Klappt es nicht, startet der Lauf auf einem
+// anderen Rechner neu; im letzten Versuch geht es Land für Land weiter (langsam, aber besser als nichts).
+const europe = index.features.find(f => f.properties.id === 'europe');
+let wholeEurope = !onlyRegions && !givenGeojson.size && !!europe;
+if (wholeEurope) {
   const t0 = Date.now();
   try {
-    const n = await processRegion(region);
-    done.push(region);
-    log(`${region.id}: ${n} Objekte in ${Math.round((Date.now() - t0) / 1000)} s – bisher ${poiCount} Orte`);
+    const n = await processEurope({ pbf: europe.properties.urls.pbf });
+    done.push(...regions);
+    bound = europe.geometry;
+    log(`Europa: ${n} Objekte in ${Math.round((Date.now() - t0) / 1000)} s – ${poiCount} Orte`);
   } catch (e) {
-    if (e instanceof BlockedError) throw e;
-    // Ein fehlendes Land ist kein Grund zum Abbruch – es wird nur nicht als abgedeckt markiert
-    log(`${region.id}: übersprungen (${e.message})`);
+    log(`Europa am Stück gescheitert: ${e.message}`);
+    if (ATTEMPT < LAST_ATTEMPT) throw await blocked(`Europa-Auszug nicht ladbar (${e.message})`);
+    log('Letzter Versuch – weiter Land für Land');
+    wholeEurope = false;
+  }
+}
+if (!wholeEurope) {
+  for (const region of regions) {
+    const t0 = Date.now();
+    try {
+      const n = await processRegion(region);
+      done.push(region);
+      log(`${region.id}: ${n} Objekte in ${Math.round((Date.now() - t0) / 1000)} s – bisher ${poiCount} Orte`);
+    } catch (e) {
+      if (e instanceof BlockedError) throw e;
+      // Ein fehlendes Land ist kein Grund zum Abbruch – es wird nur nicht als abgedeckt markiert
+      log(`${region.id}: übersprungen (${e.message})`);
+    }
   }
 }
 if (!done.length) throw new Error('Keine Region verarbeitet');
 
-const covered = coveredCells(done);
+const covered = coveredCells(done, bound);
 // Orte außerhalb abgedeckter Zellen (Randzellen) fallen weg – dort bleibt es bei Overpass
 const counts = countLayers(covered);
 log(`Orte je Ebene: ${JSON.stringify(counts)}${skipped ? ` – ${skipped} Zeilen übersprungen` : ''}`);

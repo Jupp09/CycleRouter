@@ -1,5 +1,6 @@
 # Datenauszug Europa für den POI-Cache (siehe scripts/build-poi-extract.mjs und server/extract.mjs).
-# Läuft wöchentlich, lädt die Geofabrik-Auszüge der europäischen Länder nacheinander (zusammen gut 30 GB),
+# Läuft wöchentlich, lädt den Geofabrik-Auszug Europa in einem Stück (gut 35 GB, vom Spiegel ftp.gwdg.de, auf den
+# Geofabrik selbst umleitet – die Länder einzeln kamen nur noch mit ~1 MB/s und sprengten die 6 Stunden),
 # filtert die benötigten Orte und veröffentlicht das Ergebnis als Release „poi-data“. Die Server holen es
 # sich von dort (POI_EXTRACT_URL).
 name: POI-Daten Europa
@@ -43,15 +44,23 @@ jobs:
       - name: osmium installieren
         run: sudo apt-get update && sudo apt-get install -y osmium-tool
 
+      # Der Europa-Auszug braucht gut 35 GB auf der Platte; vorinstallierte Werkzeuge, die hier niemand braucht,
+      # machen Platz (Android-SDK, .NET, Haskell, CodeQL – zusammen etwa 30 GB)
+      - name: Platz schaffen
+        run: |
+          df -h / "$RUNNER_TEMP"
+          sudo rm -rf /usr/local/lib/android /usr/share/dotnet /opt/ghc /usr/local/.ghcup /opt/hostedtoolcache/CodeQL
+          df -h / "$RUNNER_TEMP"
+
       - name: Auszüge laden und aufbereiten
         # Ganz Europa liegt bis zum Schreiben im Speicher (einige Millionen Orte)
         env:
           EXTRACT_ATTEMPT: ${{ inputs.attempt || '1' }}
         run: node --max-old-space-size=12288 scripts/build-poi-extract.mjs --out dist --work "$RUNNER_TEMP/extract"
 
-      # Geofabrik lehnt manche Runner-Rechner ab (siehe build-poi-extract.mjs). Das Skript legt dann dist/retry an
-      # und bricht ab; ein neuer Lauf bekommt meist einen anderen Rechner. Höchstens drei Versuche – im letzten
-      # lädt das Skript die übrigen Länder vom Spiegel statt abzubrechen.
+      # Geofabrik lehnt manche Runner-Rechner ab, oder der Europa-Auszug ist nicht ladbar (siehe build-poi-extract.mjs).
+      # Das Skript legt dann dist/retry an und bricht ab; ein neuer Lauf bekommt meist einen anderen Rechner.
+      # Höchstens drei Versuche – im letzten geht es Land für Land (notfalls vom Spiegel) statt abzubrechen.
       - name: Neuer Versuch auf einem anderen Rechner
         if: failure() && hashFiles('dist/retry') != ''
         env:
