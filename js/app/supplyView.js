@@ -6,7 +6,7 @@ import { STATE_LABELS, WARN_STATES, WATER_GAP } from '../stops.js';
 import { regionAt, regionLabel } from '../regions.js';
 import { holidayAt } from '../holidays.js';
 import { storage, formatKm, formatM, formatClock, formatWeekday, formatDayDate } from '../utils.js';
-import { state, on, defaultDeparture } from './state.js';
+import { state, on, defaultDeparture, selectedStage } from './state.js';
 import { $, el, textLines, rowButton, span, popupBox, popupButton, listAction, osmLinks, missingHoursLine, flashStatus } from './dom.js';
 import { addVia } from './waypoints.js';
 import { map } from './mapView.js';
@@ -14,6 +14,15 @@ import { syncUi } from './controls.js';
 import { replanStops } from './pipeline.js';
 
 on('route', renderStops);
+on('day', renderStops);
+
+/**
+ * Liegt `along` (m) im gewählten Tag der Tagesauswahl? Ohne Auswahl immer. Stopp-Marker anderer Tage bleiben auf
+ * der Karte; nur die Listen zeigen den Tag.
+ */
+function inDay(along, day = selectedStage()) {
+  return !day || (along >= day.from && along < day.to);
+}
 on('start', updateDepartureHint);
 
 const isWarn = s => WARN_STATES.has(s.state);
@@ -110,9 +119,12 @@ function renderWater(r) {
   const box = $('#water');
   box.hidden = !r?.water;
   if (box.hidden) return;
-  $('#water-count').textContent = water.length ? `(${water.length})` : '– keine gefunden';
+  const day = selectedStage(r);
+  const shown = water.filter(w => inDay(w.along, day)).length;
+  $('#water-count').textContent = shown ? `(${shown})` : day && water.length ? `– an Tag ${day.day} keine` : '– keine gefunden';
   $('#water-list').replaceChildren(...water.map(w => {
     const li = el('li', 'with-action');
+    li.hidden = !inDay(w.along, day);
     const parts = placeParts('💧', w.poi.name || 'Trinkwasser', `${formatM(w.offset)} neben der Route · ${STATE_LABELS[w.state]}`, w);
     li.append(rowButton(parts, () => map.openWater(waterId(w))),
       listAction('+', `${w.poi.name || 'Trinkwasser'} bei km ${Math.round(w.along / 1000)} als Zwischenstopp hinzufügen`, () => addWater(w)));
@@ -141,8 +153,10 @@ function renderStops() {
   if (box.hidden) return;
   renderRegions(r);
 
+  const day = selectedStage(r);
   $('#stop-list').replaceChildren(...stops.map(s => {
     const li = el('li', 'with-action');
+    li.hidden = !inDay(s.along, day); // Tagesauswahl: nur die Stopps dieses Tages
     const detail = `${s.poi.name ? s.typeLabel + ' · ' : ''}${STATE_LABELS[s.state]}${s.holiday ? ` · 🎉 ${s.holiday.name}` : ''}`;
     // Ganze Zeile als Knopf: zeigt den Stopp auf der Karte (per Tastatur erreichbar)
     const row = rowButton(placeParts(s.icon, s.poi.name || s.typeLabel, detail, s), () => map.openStop(s.poi.id));

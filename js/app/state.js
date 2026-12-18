@@ -9,11 +9,13 @@
  *   'route'  (route | null)  neue Route angezeigt bzw. Route gelöscht
  *   'start'  ()              Startort geändert (z. B. Feiertagshinweis zur Abfahrt aktualisieren)
  *   'stages' ()              Zustand der Mehrtagestour geändert (Suche läuft, Fehler, …)
+ *   'day'    ()              anderer Tag der Mehrtagestour gewählt (state.day, Tagesauswahl in stagesView.js)
  *   'account' ()             Anmeldestand geändert (angemeldet, abgemeldet, gelöscht, Sitzung abgelaufen)
  */
 import { providers } from '../routing/index.js';
 import { hasElevation } from '../climbs.js';
 import { storage, newSeed, toDateTimeLocal } from '../utils.js';
+import { stageStats } from '../timeline.js';
 import { BIKES, MODES } from '../shared.js';
 
 export const MODE_LABELS = { ab: 'Route', distance: 'Strecke', loop: 'Rundkurs' };
@@ -78,6 +80,7 @@ export const state = {
     endStay: storage.get('endStay', true),
   },
   hiddenStays: storage.get('hiddenStays', []),    // vom Nutzer ausgeblendete Unterkünfte (OSM-Kennungen)
+  day: 0,                                         // Tagesauswahl einer Mehrtagestour: 0 = alle Tage, sonst Tag 1, 2, … – selectedStage()
   multiDay: false,                                // nur auf Knopfdruck
   stayChoices: [],                                // OSM-Kennung der gewählten Unterkunft je Nacht
   stageKm: [],                                    // vom Nutzer angepasste Länge je Tag in km (null = frei), stays.js
@@ -168,6 +171,16 @@ export function isLoop(r) {
 /** Zwischenstopps mit Koordinaten (ohne gerade erst angelegte, noch leere Zeilen). */
 export function activeVias() {
   return state.vias.filter(v => v.lat != null);
+}
+
+/**
+ * Der in der Tagesauswahl gewählte Tag einer Mehrtagestour ({day, from, to, distance, ascent, descent, time} aus
+ * stageStats) oder null für „alle Tage“. Auch null, wenn die Route (noch) nicht aufgeteilt ist oder den Tag
+ * nicht mehr hat – während der Neuplanung zeigen die Ansichten dann die ganze Route.
+ */
+export function selectedStage(r = state.route) {
+  if (!state.day || !r?.stays || !state.multiDay) return null;
+  return stageStats(r, state.bike)[state.day - 1] || null;
 }
 
 /** Grundroute ohne Übernachtungen und Verpflegungsstopps – Ausgangspunkt jeder Neuplanung. */

@@ -4,7 +4,7 @@
  * Mehrtagestouren: `route.stageStarts` (m) sind die Übernachtungsorte. Danach beginnt ein neuer Tag
  * zur selben Uhrzeit wie die Abfahrt am ersten Tag.
  */
-import { estimateTime, indexAtDistance, cumulativeAscent } from './utils.js';
+import { estimateTime, indexAtDistance, cumulativeAscent, cumulativeDescent } from './utils.js';
 import { locateOnRoute } from './routeGeometry.js';
 
 /**
@@ -37,14 +37,16 @@ export function arrivalAt(r, departure, bike) {
   return along => eta(along);
 }
 
-/** Kennzahlen je Tag einer Mehrtagestour: [{day, from, to, distance, ascent, time}] */
+/** Kennzahlen je Tag einer Mehrtagestour: [{day, from, to, distance, ascent, descent, time}] */
 export function stageStats(r, bike) {
   const bounds = [0, ...(r.stageStarts || []), r.distance];
-  const asc = cumulativeAscent(r.coords);
+  const asc = cumulativeAscent(r.coords), desc = cumulativeDescent(r.coords);
   return bounds.slice(0, -1).map((from, i) => {
     const to = bounds[i + 1];
-    const ascent = Math.round((asc[indexAtDistance(r, to)] || 0) - (asc[indexAtDistance(r, from)] || 0));
-    return { day: i + 1, from, to, distance: to - from, ascent, time: estimateTime(to - from, ascent, bike) };
+    const i0 = indexAtDistance(r, from), i1 = indexAtDistance(r, to);
+    const ascent = Math.round((asc[i1] || 0) - (asc[i0] || 0));
+    const descent = Math.round((desc[i1] || 0) - (desc[i0] || 0));
+    return { day: i + 1, from, to, distance: to - from, ascent, descent, time: estimateTime(to - from, ascent, bike) };
   });
 }
 

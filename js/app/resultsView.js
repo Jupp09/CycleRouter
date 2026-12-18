@@ -12,7 +12,7 @@ import {
 import { fetchPoisNear } from '../poiTiles.js';
 import { dayTimes } from '../timeline.js';
 import { daylightNote, daylightToday } from '../sun.js';
-import { state, on, defaultName, departureDate, departureFixed, activeBreakdown } from './state.js';
+import { state, on, defaultName, departureDate, departureFixed, activeBreakdown, selectedStage } from './state.js';
 import { $, $$, ui, rowButton, span } from './dom.js';
 import { map, elevation, drawRouteLine } from './mapView.js';
 import { syncUi } from './controls.js';
@@ -31,8 +31,7 @@ on('route', r => {
   renderBreakdown();
   syncUi(); // Umschalter: zeigt die Einteilung, die für diese Route gilt
   renderStats(r);
-  // Kurzzeile unter der Karte (nur Handy, CSS) – dort steht das Ergebnis weit unten
-  $('#route-summary-text').textContent = `${formatKm(r.distance)} · ↑ ${heightText(r.ascent, r)} · ${formatDuration(estimateTime(r.distance, r.ascent, state.bike))}`;
+  renderSummaryLine(r);
   summary.hidden = false;
   renderDaylight(r);
   renderStation(r);
@@ -40,6 +39,24 @@ on('route', r => {
   ui.routeName.value = state.loadedName ?? defaultName(r);
   ui.results.hidden = false;
 });
+
+// Tagesauswahl einer Mehrtagestour (stagesView.js): Kennzahlen, Kurzzeile, Ankunft und Aufschlüsselung für den Tag
+on('day', () => {
+  const r = state.route;
+  if (!r) return;
+  renderStats(r);
+  renderSummaryLine(r);
+  renderDaylight(r);
+  renderBreakdown();
+});
+
+/** Kurzzeile unter der Karte (nur Handy, CSS) – dort steht das Ergebnis weit unten. Mit gewähltem Tag dessen Zahlen. */
+function renderSummaryLine(r) {
+  const day = selectedStage(r);
+  const dist = day ? day.distance : r.distance, up = day ? day.ascent : r.ascent;
+  $('#route-summary-text').textContent = `${day ? `Tag ${day.day}: ` : ''}${formatKm(dist)} · ↑ ${heightText(up, r)} · `
+    + formatDuration(day ? day.time : estimateTime(r.distance, r.ascent, state.bike));
+}
 
 /**
  * Zum Ergebnis springen (Sprunglink, „Details“ unter der Karte) – per Skript statt href="#results": Ein Anker
@@ -121,10 +138,12 @@ function renderStats(r) {
   }
   renderServer(r);
   renderFerries(r);
-  $('#stat-dist').textContent = formatKm(r.distance);
-  $('#stat-up').textContent = heightText(r.ascent, r);
-  $('#stat-down').textContent = heightText(r.descent, r);
-  $('#stat-time').textContent = formatDuration(estimateTime(r.distance, r.ascent, state.bike));
+  // Mit gewähltem Tag (Tagesauswahl) dessen Zahlen
+  const day = selectedStage(r);
+  $('#stat-dist').textContent = formatKm(day ? day.distance : r.distance);
+  $('#stat-up').textContent = heightText(day ? day.ascent : r.ascent, r);
+  $('#stat-down').textContent = heightText(day ? day.descent : r.descent, r);
+  $('#stat-time').textContent = formatDuration(day ? day.time : estimateTime(r.distance, r.ascent, state.bike));
   $('#stat-time').title = `Ø ${averageSpeed(state.bike)} km/h in der Ebene, Anstiege zusätzlich – einstellbar unter Einstellungen`;
 
   const ld = longDistanceShare(r);
@@ -147,7 +166,9 @@ function renderDaylight(r) {
   const el = $('#daylight');
   const first = r.coords[0], last = r.coords.at(-1);
   const day = !r.stageStarts?.length && departureFixed() ? dayTimes(r, departureDate(), state.bike)[0] : null;
-  const arrival = renderArrival(day);
+  // Mehrtagestour mit gewähltem Tag: Ankunft dieses Tages (Tageslicht steht in seiner Zeile der Etappenliste)
+  const stage = selectedStage(r);
+  const arrival = renderArrival(stage ? dayTimes(r, departureDate(), state.bike)[stage.day - 1] : day);
   const note = r.stageStarts?.length ? null
     : day ? daylightNote(day, first, last)
     : daylightToday(first, estimateTime(r.distance, r.ascent, state.bike));
@@ -164,8 +185,8 @@ function renderDaylight(r) {
 }
 
 /**
- * Kachel „Ankunft“ (inkl. Pausen an den Stopps) – nur mit sichtbar festgelegter Abfahrt und an einem Stück; bei
- * Mehrtagestouren steht die Ankunft je Tag in der Tagesliste. Liegt sie an einem späteren Tag, mit Wochentag,
+ * Kachel „Ankunft“ (inkl. Pausen an den Stopps) – nur mit sichtbar festgelegter Abfahrt und an einem Stück bzw.
+ * für den in der Tagesauswahl gewählten Tag; sonst steht die Ankunft je Tag in der Tagesliste. Liegt sie an einem späteren Tag, mit Wochentag,
  * sonst läse sich „03:41“ wie heute Nacht. → der angezeigte Text (ohne Abfahrt leer)
  */
 function renderArrival(day) {
@@ -224,9 +245,10 @@ function renderBreakdown() {
   // Nur anbieten, wofür die Route Daten hat (importierter Weg ohne Höhen: keine Steigung)
   for (const b of $$('#breakdown-switch button')) b.hidden = b.dataset.value === 'grade' ? !grade : !surface;
   const kind = activeBreakdown(r);
-  renderClimbs(r, kind);
+  const day = selectedStage(r); // Tagesauswahl: nur dieser Tag
+  renderClimbs(r, kind, day);
 
-  const items = summarize(r, kind);
+  const items = summarize(r, kind, day);
   $('#breakdown-bar').replaceChildren(...items.map(it => {
     const span = document.createElement('span');
     span.style.flex = String(it.share);
@@ -251,9 +273,15 @@ function renderBreakdown() {
   hint.textContent = `${Math.round(estimated * 100)} % des Untergrunds ist in OpenStreetMap nicht explizit erfasst und aus Straßen- bzw. Wegtyp abgeleitet.`;
 }
 
-/** Die größten Anstiege als Liste (nur bei „Steigung“); ein Klick zeigt den Anstieg auf der Karte. */
-function renderClimbs(r, kind) {
-  const climbs = kind === 'grade' ? findClimbs(r) : [];
+/**
+ * Die größten Anstiege als Liste (nur bei „Steigung“); ein Klick zeigt den Anstieg auf der Karte. Mit `day`
+ * ({from, to}, Tagesauswahl) die größten, die an diesem Tag beginnen.
+ */
+function renderClimbs(r, kind, day = null) {
+  const climbs = kind !== 'grade' ? []
+    : day ? findClimbs(r, Infinity).filter(c => c.from >= day.from && c.from < day.to)
+      .sort((a, b) => b.gain - a.gain).slice(0, 5).sort((a, b) => a.from - b.from)
+    : findClimbs(r);
   $('#climbs').hidden = !climbs.length;
   const pct = g => formatNumber(g * 100, { maximumFractionDigits: g < 0.1 ? 1 : 0 });
   $('#climb-list').replaceChildren(...climbs.map(c => {

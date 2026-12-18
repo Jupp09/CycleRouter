@@ -144,13 +144,18 @@ export function segmentAt(segments, i) {
  * Distanz je Kategorie, absteigend sortiert – Steigung in fester Reihenfolge (bergab bis steil), weil die Klassen
  * eine Rangfolge haben. Basis ist route.cum, damit die Summe der Gesamtdistanz entspricht.
  */
-export function summarize(route, kind) {
+export function summarize(route, kind, range = null) {
+  // Mit `range` ({from, to} in m, z. B. ein Tag einer Mehrtagestour) nur das Stück der Route dazwischen
+  const lo = range ? range.from : 0, hi = range ? range.to : route.distance;
   const totals = {};
-  for (const s of segmentsFor(route, kind)) totals[s[kind]] = (totals[s[kind]] || 0) + route.cum[s.to] - route.cum[s.from];
+  for (const s of segmentsFor(route, kind)) {
+    const d = Math.min(hi, route.cum[s.to]) - Math.max(lo, route.cum[s.from]);
+    if (d > 0) totals[s[kind]] = (totals[s[kind]] || 0) + d;
+  }
   const order = Object.keys(CATEGORIES[kind]);
   return Object.entries(totals)
     .filter(([, d]) => d > 0)
-    .map(([key, distance]) => ({ key, ...CATEGORIES[kind][key], distance, share: distance / route.distance }))
+    .map(([key, distance]) => ({ key, ...CATEGORIES[kind][key], distance, share: distance / ((hi - lo) || 1) }))
     .sort((a, b) => (kind === 'grade' ? order.indexOf(a.key) - order.indexOf(b.key) : b.distance - a.distance));
 }
 

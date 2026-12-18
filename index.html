@@ -43,7 +43,10 @@
     <button type="button" class="sheet-handle" id="sheet-handle" aria-controls="panel" aria-expanded="false" aria-label="Panel vergrößern"><span aria-hidden="true"></span></button>
     <!-- Kopf des Blatts auf dem Handy: Kennzahlen der Route (resultsView.js), am Rechner nie sichtbar -->
     <div class="route-summary" id="route-summary" hidden>
+      <!-- Mehrtagestour: zwischen den Tagen blättern, schon in der Stufe „Kurz“ (stagesView.js, Tagesauswahl) -->
+      <button type="button" class="icon-btn day-step" id="btn-day-prev" aria-label="Vorheriger Tag" hidden>‹</button>
       <span id="route-summary-text"></span>
+      <button type="button" class="icon-btn day-step" id="btn-day-next" aria-label="Nächster Tag" hidden>›</button>
       <button type="button" class="link-btn" id="btn-summary-details">Details ↓</button>
       <!-- Reicht das Tageslicht nicht, steht das schon in der Stufe „Kurz“ (resultsView.js, renderDaylight) -->
       <span class="route-summary-warn" id="route-summary-warn" hidden></span>
@@ -225,6 +228,9 @@
 
     <section class="group results" id="results" aria-labelledby="h-results" tabindex="-1" hidden>
       <h2 class="sr-only" id="h-results">Ergebnis</h2>
+      <!-- Mehrtagestour: ganze Tour oder ein Tag – Kennzahlen, Karte, Höhenprofil, Stopps, Wetter und Anstiege folgen
+           der Auswahl (stagesView.js füllt die Knöpfe; ein Punkt markiert Tage mit Hinweis) -->
+      <div class="day-tabs" id="day-tabs" role="radiogroup" aria-label="Tag anzeigen" hidden></div>
       <div class="stats">
         <div><span class="k">Distanz</span><span class="v" id="stat-dist"></span></div>
         <div><span class="k">Höhenmeter</span><span class="v updown"><span><span aria-hidden="true">↑ </span><span id="stat-up"></span></span><span class="sr-only"> / </span><span><span aria-hidden="true">↓ </span><span id="stat-down"></span></span></span></div>

@@ -6,13 +6,31 @@
 import { weatherAlong, weatherParts, windLabel, windAdvice, FORECAST_DAYS } from '../weather.js';
 import { dayTimes, pausedTimeline } from '../timeline.js';
 import { formatClock, formatDate, formatDayDate, formatWeekday, formatNumber } from '../utils.js';
-import { state, on, departureDate, departureFixed, defaultDeparture, provider } from './state.js';
-import { $ } from './dom.js';
+import { state, on, departureDate, departureFixed, defaultDeparture, provider, selectedStage } from './state.js';
+import { $, $$ } from './dom.js';
 import { generate } from './pipeline.js';
 
 let controller = null;
 
 on('route', renderWeather);
+on('day', showDay);
+
+/**
+ * Tagesauswahl einer Mehrtagestour: nur die Zeilen des gewählten Tags zeigen (Wetter, Wind, „Wetter je Abschnitt“).
+ * Die Zeilen tragen ihren Tag in data-day (renderSummaries, sectionRows); ohne Auswahl stehen alle da.
+ */
+function showDay() {
+  const day = selectedStage()?.day;
+  for (const node of $$('#weather-summary [data-day], #wind-summary [data-day], #weather-list [data-day]')) {
+    node.hidden = !!day && Number(node.dataset.day) !== day;
+  }
+}
+
+/** Zeile `node` dem Tag `day` zuordnen (für showDay). */
+function tagDay(node, day) {
+  node.dataset.day = String(day);
+  return node;
+}
 
 function hint(text) {
   const p = document.createElement('p');
@@ -71,6 +89,7 @@ async function renderWeather(r) {
   renderSummaries(days, sections, start);
   windBox.hidden = false;
   $('#weather-list').replaceChildren(...sectionRows(days, sections));
+  showDay();
   details.hidden = false;
   box.hidden = false;
 }
@@ -86,11 +105,11 @@ function renderSummaries(days, sections, start) {
   const ofDay = d => sections.filter(s => s.day === d.day);
   const withData = days.filter(d => ofDay(d).length);
   $('#weather-summary').replaceChildren(...(multi
-    ? withData.map(d => hint(`${dayLabel(d)}: ${weatherParts(ofDay(d)).weather}`))
+    ? withData.map(d => tagDay(hint(`${dayLabel(d)}: ${weatherParts(ofDay(d)).weather}`), d.day))
     : [hint(`Wetter bei Abfahrt ${start}: ${weatherParts(sections).weather}`)]));
   const windSummary = $('#wind-summary');
   windSummary.replaceChildren(...(multi
-    ? withData.map(d => hint(`Tag ${d.day}: ${weatherParts(ofDay(d)).wind}`))
+    ? withData.map(d => tagDay(hint(`Tag ${d.day}: ${weatherParts(ofDay(d)).wind}`), d.day))
     : [hint(weatherParts(sections).wind)]));
   const advice = !multi && adviceLine(sections);
   if (advice) windSummary.append(advice);
@@ -102,13 +121,13 @@ function sectionRows(days, sections) {
   const km = m => Math.round(m / 1000);
   return days.flatMap(d => {
     const rows = sections.filter(s => s.day === d.day).map(s => {
-      const li = document.createElement('li');
+      const li = tagDay(document.createElement('li'), d.day);
       li.textContent = `km ${km(s.from)}–${km(s.to)} · ${formatClock(s.time)} · ${Math.round(s.temp)} °C · Regen ${s.rainProb} %`
         + (s.rain >= 0.1 ? ` (${formatNumber(s.rain)} mm)` : '') + ` · ${windLabel(s)}`;
       return li;
     });
     if (!multi || !rows.length) return rows;
-    const head = document.createElement('li');
+    const head = tagDay(document.createElement('li'), d.day);
     head.className = 'day';
     head.textContent = dayLabel(d);
     return [head, ...rows];

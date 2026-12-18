@@ -6,8 +6,8 @@
 import { createMap } from '../map.js';
 import { createElevation } from '../elevation.js';
 import { segmentsFor } from '../surfaces.js';
-import { approxDist } from '../utils.js';
-import { state, isLoop, activeVias, activeBreakdown } from './state.js';
+import { approxDist, indexAtDistance } from '../utils.js';
+import { state, isLoop, activeVias, activeBreakdown, selectedStage } from './state.js';
 import { $ } from './dom.js';
 
 const handlers = { onClick: null, onMarkerDrag: null, onRouteDragStart: null, onRouteDrag: null };
@@ -66,6 +66,21 @@ export function drawRouteLine() {
   const r = state.route;
   const kind = state.colorRoute && r ? activeBreakdown(r) : null;
   map.setRoute(r?.coords, kind && segmentsFor(r, kind), kind);
+  drawDayFocus();
+}
+
+/**
+ * Tagesauswahl einer Mehrtagestour (state.day): auf Karte und Höhenprofil die anderen Tage blass, der gewählte
+ * bleibt, wie er ist. → Koordinaten des gewählten Tags (zum Einpassen, stagesView.js) oder null.
+ */
+export function drawDayFocus() {
+  const r = state.route;
+  const day = r && selectedStage(r);
+  elevation.setRange(day);
+  if (!day) { map.setDimmed(null); return null; }
+  const i0 = indexAtDistance(r, day.from), i1 = indexAtDistance(r, day.to);
+  map.setDimmed([r.coords.slice(0, i0 + 1), r.coords.slice(i1)]);
+  return r.coords.slice(i0, i1 + 1);
 }
 
 /** Beschriftung eines Zwischenstopp-Markers: Kategorie-Symbol oder laufende Nummer. */

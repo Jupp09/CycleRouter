@@ -57,13 +57,14 @@ export const newSeed = () => Math.floor(Math.random() * 2 ** 31);
 const ELEVATION_THRESHOLD = 4;
 
 /**
- * Höhenmeter mit Hysterese über [[lat, lon, ele], …] → {ascent, descent, cumAscent}.
- * `cumAscent[i]` ist der bis zur Koordinate i aufsummierte Anstieg (für Etappen- und Ankunftszeiten).
+ * Höhenmeter mit Hysterese über [[lat, lon, ele], …] → {ascent, descent, cumAscent, cumDescent}.
+ * `cumAscent[i]` ist der bis zur Koordinate i aufsummierte Anstieg (für Etappen- und Ankunftszeiten),
+ * `cumDescent[i]` entsprechend der Abstieg (Kennzahlen eines einzelnen Tages).
  */
 function elevationProfile(coords) {
   let ascent = 0, descent = 0;
   let ref = coords.find(c => c[2] != null)?.[2];
-  const cumAscent = [];
+  const cumAscent = [], cumDescent = [];
   for (const c of coords) {
     const e = c[2];
     if (e != null && ref != null) {
@@ -71,12 +72,15 @@ function elevationProfile(coords) {
       else if (ref - e >= ELEVATION_THRESHOLD) { descent += ref - e; ref = e; }
     }
     cumAscent.push(ascent);
+    cumDescent.push(descent);
   }
-  return { ascent, descent, cumAscent };
+  return { ascent, descent, cumAscent, cumDescent };
 }
 
 /** Kumulierter Anstieg (m) je Routenkoordinate. */
 export const cumulativeAscent = coords => elevationProfile(coords).cumAscent;
+/** Kumulierter Abstieg (m) je Routenkoordinate. */
+export const cumulativeDescent = coords => elevationProfile(coords).cumDescent;
 
 /** Kumulierte Distanzen (`cum`, m) sowie Gesamtlänge, Anstieg und Abstieg aus [[lat, lon, ele], …]. */
 export function computeStats(coords) {

@@ -418,11 +418,45 @@ button.row:disabled { cursor: default; opacity: 0.6; }
 .stages { display: flex; flex-direction: column; gap: 8px; }
 #stages-body { display: flex; flex-direction: column; gap: 8px; }
 .stage-list { list-style: none; margin: 0; padding: 0; display: flex; flex-direction: column; gap: 6px; }
-.stage-list > li { background: var(--surface); border-radius: 8px; padding: 8px 10px; display: flex; flex-direction: column; gap: 6px; font-size: 0.8125rem; }
-.stage-list .day { display: flex; justify-content: space-between; gap: 8px; font-weight: 600; }
+/* Je Tag ein einklappbarer Block (stagesView.js dayRow): Kopfzeile mit Nummer, Tag, Kennzahlen und Unterkunft */
+.stage-list > li { font-size: 0.8125rem; }
+.stage-list details.stage { background: var(--surface); border-radius: 10px; border: 1px solid transparent; }
+.stage-list details.stage[open] { background: var(--panel); border-color: var(--border); box-shadow: var(--shadow); }
+.stage-list details.stage > summary {
+  display: flex; align-items: center; gap: 10px; padding: 8px 10px; cursor: pointer; list-style: none; border-radius: 10px;
+}
+.stage-list details.stage > summary::-webkit-details-marker { display: none; }
+.stage-list details.stage > summary::after { content: "▾"; content: "▾" / ""; color: var(--muted); margin-left: auto; transition: transform .15s; }
+.stage-list details.stage[open] > summary::after { transform: rotate(180deg); }
+.stage-list .num {
+  flex: none; width: 1.75rem; height: 1.75rem; border-radius: 50%; display: grid; place-items: center;
+  background: var(--accent-soft); color: var(--accent-text); font-weight: 700;
+}
+.stage-list .head { display: flex; flex-direction: column; gap: 1px; min-width: 0; flex: 1; }
+.stage-list .day { display: flex; flex-wrap: wrap; justify-content: space-between; gap: 0 8px; font-weight: 600; }
 .stage-list .day small { font-weight: 400; color: var(--muted); }
-.stage-list .day-links { font-size: 0.75rem; margin-top: -4px; }
-.stage-list .day-links { display: flex; flex-wrap: wrap; gap: 4px 16px; }
+.stage-list .stay-line { color: var(--muted); overflow: hidden; text-overflow: ellipsis; white-space: nowrap; }
+.warn-icon { flex: none; display: inline-flex; color: var(--warn-text); }
+.warn-icon svg { width: 1.1rem; height: 1.1rem; fill: none; stroke: currentColor; stroke-width: 2; stroke-linejoin: round; stroke-linecap: round; }
+.stage-list .stage-body { display: flex; flex-direction: column; gap: 6px; padding: 0 10px 10px calc(10px + 1.75rem + 10px); }
+.stage-list .day-links { font-size: 0.75rem; display: flex; flex-wrap: wrap; gap: 4px 16px; }
+/* Hinweise eines Tages (über Budget, Saison prüfen …) als kleine Badges */
+.badges { display: flex; flex-wrap: wrap; gap: 4px; margin: 0; }
+.badge { font-size: 0.75rem; font-weight: 600; padding: 1px 8px; border-radius: 999px; background: var(--surface); color: var(--muted); }
+.badge.warn { background: var(--warn-bg); color: var(--warn-text); }
+/* Tagesauswahl über den Kennzahlen: „Alle | 1 | 2 | …“, ein Punkt markiert Tage mit Hinweis */
+.day-tabs { display: flex; gap: 4px; overflow-x: auto; padding: 2px; margin: -2px; scrollbar-width: thin; }
+.day-tabs button {
+  position: relative; flex: 1 0 2.75rem; display: flex; flex-direction: column; align-items: center; justify-content: center;
+  min-height: 44px; padding: 4px 6px; line-height: 1.15; font-weight: 600; border-radius: 9px;
+}
+.day-tabs button:first-child { flex-basis: 3.5rem; }
+.day-tabs button small { font-size: 0.75rem; font-weight: 500; color: var(--muted); }
+.day-tabs button[aria-checked="true"] { background: var(--accent); border-color: var(--accent); color: var(--on-accent); }
+.day-tabs button[aria-checked="true"] small { color: inherit; }
+.day-tabs button.has-warn::after {
+  content: ""; position: absolute; top: 4px; right: 5px; width: 7px; height: 7px; border-radius: 50%; background: var(--warn-text);
+}
 /* Fenster „Länge ändern“: Wert groß über dem Regler, darunter die Vorschau als Zweispalter */
 .stage-km-label { display: flex; justify-content: space-between; align-items: baseline; gap: 12px; font-weight: 600; }
 #stage-km-value { font-size: 1.5rem; font-weight: 700; font-variant-numeric: tabular-nums; }
@@ -446,6 +480,18 @@ button.row:disabled { cursor: default; opacity: 0.6; }
 .stage-list .night .links > * { white-space: nowrap; }
 .stage-list .night .links .link-btn { font-size: 0.75rem; }
 .stage-list .night .links a { color: var(--accent-text); }
+/* Menü „⋯“ einer Unterkunft (Webseite, Fehler melden, Ausblenden) */
+.more-menu { position: relative; }
+.more-menu > summary {
+  list-style: none; cursor: pointer; min-width: 2rem; padding: 0 8px; border: 1px solid var(--border); border-radius: 6px;
+  text-align: center; font-weight: 700; color: var(--muted); line-height: 1.5rem;
+}
+.more-menu > summary::-webkit-details-marker { display: none; }
+.more-menu-list {
+  position: absolute; z-index: 5; right: 0; top: calc(100% + 4px); display: flex; flex-direction: column; gap: 2px;
+  min-width: 11rem; padding: 6px 10px; background: var(--panel); border: 1px solid var(--border); border-radius: 8px; box-shadow: var(--shadow);
+}
+.more-menu-list > * { min-height: 1.75rem; display: flex; align-items: center; }
 .stay-settings { display: flex; flex-direction: column; gap: 6px; }
 .stay-settings input[type="number"] { width: 90px; }
 .stay-types { display: grid; grid-template-columns: 1fr 1fr; gap: 4px 12px; }
@@ -571,6 +617,8 @@ button.danger { background: var(--error-bg); color: var(--error-text); border-co
 .elevation-chart .hatch { stroke: #111827; stroke-width: 1.3; stroke-opacity: 0.55; }
 .elevation-chart .grid { stroke: var(--border); stroke-width: 1; }
 .elevation-chart .axis { fill: var(--muted); font-size: 0.75rem; font-variant-numeric: tabular-nums; }
+/* Tagesauswahl: die anderen Tage blass überdecken */
+.elevation-chart .dim { fill: var(--panel); fill-opacity: 0.7; }
 .elevation-chart .cursor { stroke: var(--text); stroke-width: 1; stroke-dasharray: 3 3; }
 .elevation-tip {
   position: absolute; top: 0; pointer-events: none; transform: translateX(-50%);
@@ -830,6 +878,9 @@ html.riding .leaflet-top { display: none; }
     font-weight: 700; font-variant-numeric: tabular-nums;
   }
   .route-summary .link-btn { align-self: center; }
+  /* Mehrtagestour: ‹ Tag › in der Kurzzeile – der Text nimmt den Platz dazwischen */
+  .route-summary:has(.day-step:not([hidden])) #route-summary-text { flex: 1; text-align: center; }
+  .route-summary .day-step { flex: none; width: 44px; height: 44px; font-size: 1.25rem; }
   /* Warnung zum Tageslicht als zweite Zeile der Kennzahlen (resultsView.js) */
   .route-summary { flex-wrap: wrap; row-gap: 2px; }
   .route-summary-warn { flex-basis: 100%; font-size: 0.8125rem; font-weight: 600; color: var(--warn-text); }
@@ -915,6 +966,8 @@ html.riding .leaflet-top { display: none; }
     forced-color-adjust: none; background: Highlight; color: HighlightText;
   }
   .segmented button:focus-visible, .tabs button:focus-visible { outline-color: CanvasText; outline-offset: 1px; }
+  .day-tabs button[aria-checked="true"] { forced-color-adjust: none; background: Highlight; color: HighlightText; }
+  .day-tabs button.has-warn::after { forced-color-adjust: none; background: CanvasText; }
   .chips button[aria-pressed="true"], #ride-speech[aria-pressed="true"] { outline: 2px solid Highlight; outline-offset: -1px; }
   .ride-panel { border: 2px solid CanvasText; }
   path.position-dot, path.position-accuracy, path.position-rejoin { forced-color-adjust: none; }
@@ -934,4 +987,5 @@ html.riding .leaflet-top { display: none; }
 @media (prefers-reduced-motion: reduce) {
   .status.loading::before { animation-duration: 3s; }
   .panel, .leaflet-bottom { transition: none !important; }
+  .stage-list details.stage > summary::after { transition: none; }
 }
