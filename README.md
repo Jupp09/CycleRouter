@@ -142,8 +142,13 @@ Rundkurse und Distanz-Routen mit BRouter werden in [js/generators.js](js/generat
 
 ```text
 index.html             Oberfläche
+impressum.html         Impressum (Name und Anschrift setzt der Server aus .env ein)
+datenschutz.html       Datenschutzerklärung
+manifest.webmanifest   Installierbare App (PWA)
 sw.js                  Service Worker: App-Dateien für den Offline-Start merken
 css/style.css          Layout (hell/dunkel, mobil); Darstellung wählbar: System, Hell, Dunkel
+css/legal.css          Impressum und Datenschutz
+profiles/              BRouter-Profile (.brf) zum Hochladen (EuroVelo-Vorzug, Fähren meiden)
 js/main.js             Einstieg: lädt und startet die Module in js/app/
 
 js/app/                Oberfläche und Ablauf
@@ -153,13 +158,13 @@ js/app/                Oberfläche und Ablauf
   pipeline.js          Berechnung: Grundroute → Mehrtagestour → Verpflegungsstopps
   controls.js          Fahrrad, Modus, Dienst, Richtung, Distanz
   waypoints.js         Start/Ziel, Zwischenstopps, Kartenklick, Marker verschieben, Route ziehen
-  resultsView.js       Kennzahlen, Tageslicht, Untergrund/Wegtyp, Routenname
+  resultsView.js       Kennzahlen, Tageslicht, Untergrund/Wegtyp/Steigung, Anstiege, Bahnhof am Ziel, Routenname
   weatherView.js       Wetter und Wind entlang der Route
   supplyView.js        Verpflegungsstopps, Trinkwasser, Regionen, Feiertage
   alongView.js         „Entlang der Route finden“
-  stagesView.js        Mehrtagestouren, ihre Einstellungen und GPX je Tag
-  exportView.js        GPX teilen/herunterladen
-  roadbookView.js      Roadbook drucken
+  stagesView.js        Mehrtagestouren, Tageslängen, Unterkünfte, GPX/FIT je Tag
+  exportView.js        GPX und FIT teilen/herunterladen
+  roadbookView.js      Roadbook drucken (installierte App auf iPhone/iPad: anzeigen)
   importView.js        GPX-Datei öffnen
   history.js           Rückgängig und Wiederholen
   routesView.js        Gespeicherte Routen, „Meine Routen“, Teilen-Links
@@ -169,13 +174,15 @@ js/app/                Oberfläche und Ablauf
   accountView.js       Anmelden, Passwort, Konto löschen, Einstellungs-Abgleich
   homeView.js          Heimatadresse, Vorrat der Heimatregion auf dem Server
   settingsDialog.js    Einstellungsdialog
-  feedbackView.js      Feedback geben
+  feedbackView.js      Feedback geben, Antworten lesen
+  feedbackAdminView.js Feedback verwalten (nur Verwaltungskonten)
+  statusView.js        Serverstatus (nur Verwaltungskonten)
   rideView.js          „Losfahren“: Navigation im Browser (Position, Ansagen, Bildschirm an)
   theme.js             Darstellung: System (Standard), Hell oder Dunkel – nur auf diesem Gerät
 
-js/map.js              Leaflet-Karte, Layer, Marker
+js/map.js              Leaflet-Karte, Layer, Marker, Legende, Route ziehen
 js/geocode.js          Ortssuche (Photon, Nominatim als Ausweich)
-js/routing/            BRouter-, ORS- und Valhalla-Anbindung (Valhalla als Ausweich), Teilstück-Cache
+js/routing/            BRouter-, ORS- und Valhalla-Anbindung (Valhalla als Ausweich), Teilstück-Cache, Abbiegehinweise
 js/generators.js       Rundkurs- und Distanz-Generator
 js/elevation.js        Höhenprofil (SVG)
 js/gpx.js              GPX-Erzeugung, Teilen und Einlesen
@@ -193,7 +200,7 @@ js/sun.js              Sonnenauf- und -untergang, Tageslicht-Hinweise
 js/cluster.js          Nahe Kartenmarker zusammenfassen (ohne Leaflet, testbar)
 js/climbs.js           Steigungsklassen und größte Anstiege
 js/weather.js          Wetter und Wind entlang der Route (Open-Meteo)
-js/routeGeometry.js    Positionen auf/neben der Route, Wegpunkte einfügen
+js/routeGeometry.js    Positionen auf/neben der Route, Wegpunkte einfügen, Abbiegungen aus der Form eines Tracks
 js/openingHours.js     opening_hours-Auswertung
 js/holidays.js         Feiertage (date.nager.at)
 js/regions.js          Land/Bundesland entlang der Route (Nominatim)
@@ -201,10 +208,17 @@ js/account.js          Konto-Schnittstelle (Client)
 js/offlineStore.js     Datenbank im Browser: Kachel-Cache und Offline-Speicher fürs Konto
 js/shared.js           Gemeinsame Konstanten und Helfer für Browser und Server
 js/errorReport.js      Fehlerberichte an den eigenen Server (ohne Ortsangaben)
+js/announce.js         Ansagen für Screenreader (Live-Region)
+js/utils.js            Helfer: Entfernungen, Zahlen- und Datumsformate (de-DE), Speicher im Browser
 
-server.mjs             Server: App ausliefern, /api/pois, /api/warm, /api/brouter, /api/client-error, /api/feedback, Konten
-server/                POI-Cache, Datenauszug Europa, Vorrat-Warteschlange, BRouter-Weiterleitung, Fehlerberichte, Rückmeldungen, Datenbank, Anmeldung, HTTP-Helfer
-scripts/               Datenauszug Europa bauen (läuft wöchentlich in GitHub Actions), Prüfung einer Installation von außen
+server.mjs             Server: App ausliefern, /api/pois, /api/warm, /api/brouter, /api/regions, /api/client-error, /api/feedback, Status, Konten
+server/                POI-Cache, Datenauszug Europa, Vorrat-Warteschlange, BRouter-Weiterleitung (mehrere Server),
+                       Regionen, Fehlerberichte, Feedback samt Mail-Benachrichtigung, Serverstatus, Datenbank,
+                       Anmeldung, Sicherheits-Header, Begrenzungen, HTTP-Helfer
+scripts/               Datenauszug Europa bauen (läuft wöchentlich in GitHub Actions), Prüfung einer Installation
+                       von außen, Navigation an einer aufgezeichneten Fahrt nachspielen, Vorlage für den zweiten
+                       BRouter auf netcup eos (cloud-init)
+tests/                 Browser-Tests (tests/*.test.mjs) und Unit-Tests (tests/unit/)
 types/                 Typen für die Typprüfung (Routenobjekt, Leaflet als globale Variable) – werden nicht ausgeliefert
 ```
 
