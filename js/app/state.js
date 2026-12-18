@@ -14,7 +14,7 @@
  */
 import { providers } from '../routing/index.js';
 import { hasElevation } from '../climbs.js';
-import { storage, newSeed, toDateTimeLocal } from '../utils.js';
+import { storage, newSeed, toDateTimeLocal, formatDayDate, formatClock } from '../utils.js';
 import { stageStats } from '../timeline.js';
 import { BIKES, MODES } from '../shared.js';
 
@@ -152,6 +152,12 @@ export function departureFixed() {
 export function departureDate() {
   const d = new Date(state.supply.departure || defaultDeparture());
   return Number.isNaN(d.getTime()) ? new Date() : d;
+}
+
+/** „Abfahrt Sa., 10.05., 08:00“: eingeklappte Planung und die Zeilen bei Stopps und Mehrtagestour. */
+export function departureLabel() {
+  const d = departureDate();
+  return `Abfahrt ${formatDayDate(d)}, ${formatClock(d)}`;
 }
 
 /**

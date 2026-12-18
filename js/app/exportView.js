@@ -3,10 +3,13 @@
  * Am Desktop will man die Datei speichern, deshalb ist Teilen nur auf Mobilgeräten die Hauptfunktion.
  * exportGpx() nutzt auch die Tagesliste einer Mehrtagestour (stagesView.js) für einzelne Tage.
  * Dazu der FIT-Kurs für Radcomputer (exportFit, js/fit.js): gleiche Teilen-/Download-Logik.
+ * Alles außer dem Hauptknopf „GPX exportieren“ läuft über ein Fenster (#export-dialog, openExport): was (ganze
+ * Route, ein Tag, alle Tage einzeln) und welches Format (GPX, FIT, Roadbook) – statt je Tag eigener Links.
  */
 import { downloadGpx, canShareGpx, shareGpx } from '../gpx.js';
 import { toFit } from '../fit.js';
 import { computeStats, estimateTime, indexAtDistance } from '../utils.js';
+import { stageStats } from '../timeline.js';
 import { state, defaultName } from './state.js';
 import { $, ui, isMobile, linkButton } from './dom.js';
 
@@ -112,6 +115,77 @@ export async function exportFit(files) {
   }
 }
 
-$('#btn-fit').addEventListener('click', () => exportFit([{ name: gpxName() }]));
+// ---------- Fenster „Exportieren“ ----------
+
+/** Datei je Tag: Name „<Route> – Tag 2“, Abschnitt von der Vornacht bis zur nächsten Unterkunft. */
+export const dayFile = s => ({ name: `${gpxName()} – Tag ${s.day}`, range: { from: s.from, to: s.to } });
+
+const dialog = $('#export-dialog');
+const scopeGroup = $('#export-scope'), formatGroup = $('#export-format');
+/** Auswahl im Fenster; das Format bleibt für das nächste Öffnen stehen. */
+const choice = { scope: 'route', day: 0, format: 'gpx' };
+
+const days = () => (state.route?.stays ? stageStats(state.route, state.bike) : []);
+
+function renderExport() {
+  const n = days().length;
+  const dayBtn = scopeGroup.querySelector('[data-value="day"]');
+  dayBtn.hidden = !choice.day;
+  dayBtn.textContent = `Tag ${choice.day}`;
+  scopeGroup.querySelector('[data-value="days"]').hidden = n < 2;
+  $('#export-scope-field').hidden = n < 2;
+  // Das Roadbook ist immer die ganze Tour (je Tag ein Abschnitt) – „Was“ spielt dann keine Rolle
+  const roadbook = choice.format === 'roadbook';
+  for (const b of scopeGroup.querySelectorAll('button')) {
+    b.setAttribute('aria-checked', String(b.dataset.value === choice.scope));
+    b.disabled = roadbook && b.dataset.value !== 'route';
+  }
+  for (const b of formatGroup.querySelectorAll('button')) b.setAttribute('aria-checked', String(b.dataset.value === choice.format));
+  const name = { gpx: 'GPX', fit: 'FIT' }[choice.format];
+  $('#export-go').textContent = roadbook ? $('#btn-roadbook').textContent
+    : choice.scope === 'days' ? `${n} ${name}-Dateien ${shareSupported ? 'teilen' : 'herunterladen'}`
+    : `${choice.scope === 'day' ? `Tag ${choice.day} als ` : ''}${name} ${shareSupported ? 'teilen' : 'herunterladen'}`;
+  $('#export-hint').textContent = {
+    gpx: 'Für Navi-Apps wie Komoot, OsmAnd oder Organic Maps – mit Stopps, Wasser und Unterkünften als Wegpunkte.',
+    fit: 'Kurs für Garmin, Wahoo, Hammerhead u. a.: Verpflegung, Wasser, Übernachtungen und Abbiegungen sagt das Gerät unterwegs an.',
+    roadbook: n > 1 ? 'Übersicht zum Drucken oder als PDF: je Tag Zeiten, Höhenprofil, Stopps und Unterkunft.' : 'Übersicht zum Drucken oder als PDF: Zeiten, Höhenprofil und Stopps.',
+  }[choice.format];
+}
+
+/** Fenster öffnen; `day` (1…n) wählt einen Tag vor, sonst gilt der in der Tagesauswahl gewählte. */
+export function openExport(day = state.day) {
+  if (!state.route) return;
+  const n = days().length;
+  choice.day = n > 1 && day > 0 && day <= n ? day : 0;
+  choice.scope = choice.day ? 'day' : 'route';
+  if (choice.format === 'roadbook') choice.format = 'gpx';
+  renderExport();
+  dialog.showModal();
+  formatGroup.querySelector('[aria-checked="true"]').focus();
+}
+
+scopeGroup.addEventListener('click', e => {
+  const b = e.target.closest('button[data-value]');
+  if (!b || b.disabled) return;
+  choice.scope = b.dataset.value;
+  renderExport();
+});
+formatGroup.addEventListener('click', e => {
+  const b = e.target.closest('button[data-value]');
+  if (!b) return;
+  choice.format = b.dataset.value;
+  if (choice.format === 'roadbook') choice.scope = 'route';
+  renderExport();
+});
+// Direkt im Klick ausführen (nicht erst beim close-Ereignis): Teilen braucht die Nutzeraktion
+$('#export-go').addEventListener('click', () => {
+  dialog.close('ok');
+  if (choice.format === 'roadbook') { $('#btn-roadbook').click(); return; }
+  const files = choice.scope === 'days' ? days().map(dayFile)
+    : choice.scope === 'day' ? [dayFile(days()[choice.day - 1])]
+    : [{ name: gpxName() }];
+  (choice.format === 'fit' ? exportFit : exportGpx)(files);
+});
+$('#btn-export').addEventListener('click', () => openExport());
 
 setupGpxButton();

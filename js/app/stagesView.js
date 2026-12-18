@@ -21,23 +21,13 @@ import { state, on, emit, departureDate, originRoute } from './state.js';
 import { $, $$, el, span, textLines, externalLink, linkButton, flashStatus, osmLinks, popupBox } from './dom.js';
 import { map, drawDayFocus } from './mapView.js';
 import { replanStops } from './pipeline.js';
-import { setDeparture } from './supplyView.js';
-import { exportGpx, exportFit, gpxName } from './exportView.js';
+import { openExport } from './exportView.js';
 import { setSheet, sheetCovered } from './sheetView.js';
 import { checkpoint } from './history.js';
 import { syncRideButtons } from './rideView.js';
 
 on('route', renderStages);
 on('stages', renderStages);
-
-/** GPX-Datei je Tag: Name „<Route> – Tag 2“, Abschnitt von der Vornacht bis zur nächsten Unterkunft. */
-const dayFile = s => ({ name: `${gpxName()} – Tag ${s.day}`, range: { from: s.from, to: s.to } });
-$('#btn-stages-gpx').addEventListener('click', () => {
-  if (state.route?.stays) exportGpx(stageStats(state.route, state.bike).map(dayFile));
-});
-$('#btn-stages-fit').addEventListener('click', () => {
-  if (state.route?.stays) exportFit(stageStats(state.route, state.bike).map(dayFile));
-});
 
 const FIT_LABEL = { ok: 'im Budget', maybe: 'evtl. im Budget', over: 'über Budget' };
 
@@ -64,7 +54,6 @@ function renderStages() {
   $('#stages-body').hidden = !state.multiDay || !plan;
   if (!plan) { if (!state.staysLoading) state.day = 0; return; } // neue Aufteilung beginnt mit allen Tagen
 
-  $('#stage-departure').value = state.supply.departure;
   const stats = stageStats(r, state.bike);
   const chosen = plan.nights.filter(n => n.chosen);
   const sum = k => chosen.reduce((s, n) => s + n.chosen.price[k], 0);
@@ -81,6 +70,7 @@ function renderStages() {
   const lights = stats.map((s, i) => daylightNote(times[i], r.coords[indexAtDistance(r, s.from)], r.coords[indexAtDistance(r, s.to)]));
   const warnings = stats.map((s, i) => dayWarnings(plan.nights[i], lights[i]));
   renderDayTabs(stats, start, warnings);
+  renderTourHints(warnings);
   // Handy, Kurzzeile: ‹ › blättern von „alle Tage“ über Tag 1 bis zum letzten Tag
   const prev = $('#btn-day-prev'), next = $('#btn-day-next');
   prev.hidden = next.hidden = false;
@@ -114,6 +104,34 @@ function dayWarnings(night, light) {
 }
 
 const DAYLIGHT_SHORT = 'Tageslicht reicht nicht';
+
+/** Zugeklappt merken, solange die Seite offen ist (aufgeklappt ist der Normalfall) */
+let hintsOpen = true;
+$('#tour-hints').addEventListener('toggle', e => { hintsOpen = e.target.open; });
+
+/**
+ * Alle Hinweise der Tour an einer Stelle über der Liste („3 Hinweise zur Tour“); ein Eintrag wählt seinen Tag,
+ * dort stehen die Einzelheiten. Nur echte Warnungen – „evtl. über Budget“ bleibt im Tag.
+ */
+function renderTourHints(warnings) {
+  const box = $('#tour-hints');
+  const items = warnings.flatMap((ws, i) => ws.filter(w => w.warn).map(w => ({ day: i + 1, text: w.text })));
+  box.hidden = !items.length;
+  if (!items.length) return;
+  box.open = hintsOpen;
+  $('#tour-hints-title').textContent = `${items.length} ${items.length === 1 ? 'Hinweis' : 'Hinweise'} zur Tour`;
+  $('#tour-hints-list').replaceChildren(...items.map(h => {
+    const b = el('button', 'tour-hint');
+    b.type = 'button';
+    b.append(span('day', `Tag ${h.day}`), span('text', h.text), span('go', '›'));
+    b.lastChild.setAttribute('aria-hidden', 'true');
+    if (state.day === h.day) b.setAttribute('aria-current', 'true');
+    b.addEventListener('click', () => setDay(h.day));
+    const li = el('li');
+    li.append(b);
+    return li;
+  }));
+}
 
 /** Wochentag kurz, z. B. „Sa“ (für die Knöpfe der Tagesauswahl). */
 const weekdayShort = d => d.toLocaleDateString('de-DE', { weekday: 'short' }).replace('.', '');
@@ -214,7 +232,7 @@ function warnIcon() {
 /**
  * Eine Tageszeile als einklappbarer Block (<details>): Kopfzeile mit Tag, Datum, Kennzahlen und der Unterkunft
  * danach, bei Hinweisen ein Warnsymbol. Aufgeklappt: Tageslicht, Hinweise als Badges, die Nacht (Auswahlliste,
- * Preis, Links) und „Länge ändern“, „Als GPX“, „Als FIT“. Mit gewähltem Tag (Tagesauswahl) steht nur dieser da.
+ * Preis, Links) und „Länge ändern“, „Exportieren …“. Mit gewähltem Tag (Tagesauswahl) steht nur dieser da.
  * @param {any} plan @param {any} s Tag aus stageStats @param {number} i @param {Date} start Abfahrt am ersten Tag
  * @param {{text: string, warn: boolean} | null} light Tageslicht-Hinweis @param {{text: string, warn: boolean}[]} warnings
  */
@@ -272,11 +290,11 @@ function dayRow(plan, s, i, start, light, warnings) {
     edit.disabled = !!state.staysLoading;
     actions.append(edit);
   }
-  const gpx = linkButton('Als GPX', () => exportGpx([dayFile(s)]));
-  gpx.setAttribute('aria-label', `Tag ${s.day} als GPX exportieren`);
-  const fit = linkButton('Als FIT', () => exportFit([dayFile(s)]));
-  fit.setAttribute('aria-label', `Tag ${s.day} als FIT-Kurs exportieren`);
-  actions.append(gpx, fit);
+  // GPX, FIT und alle Tage auf einmal: im Fenster „Exportieren“, mit diesem Tag vorgewählt
+  const exp = linkButton('Exportieren …', () => openExport(s.day));
+  exp.classList.add('day-export');
+  exp.setAttribute('aria-label', `Tag ${s.day} exportieren`);
+  actions.append(exp);
   if (!state.day) {
     const show = linkButton('Nur diesen Tag zeigen', () => setDay(s.day));
     show.setAttribute('aria-label', `Nur Tag ${s.day} zeigen – Karte, Höhenprofil, Stopps und Wetter`);
@@ -537,8 +555,6 @@ $('#btn-multiday').addEventListener('click', () => {
   replanStops();
 });
 
-// Gleiche Abfahrt wie bei den Verpflegungsstopps – bestimmt Datum der Nächte und Öffnungszeiten
-$('#stage-departure').addEventListener('change', e => setDeparture(e.target.value, { replan: true }));
 
 // ---------- Einstellungen (Zahnrad-Dialog) ----------
 

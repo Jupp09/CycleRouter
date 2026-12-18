@@ -162,7 +162,7 @@ async function iphone({ app, page: newPage, check, step, sleep }) {
   check('Apple-Touch-Icon im Kopf', await ev(`!!document.querySelector('link[rel=apple-touch-icon]')`));
   check('viewport-fit=cover', (await ev(`document.querySelector('meta[name=viewport]').content`)).includes('viewport-fit=cover'));
   check('Touch-Gerät erkannt (pointer: coarse)', await ev(`matchMedia('(pointer: coarse)').matches`));
-  const fs = await ev(`[...document.querySelectorAll('#start-input, #end-input, #departure, #route-name, #supply-interval, #account-user')].map(e => getComputedStyle(e).fontSize).join(',')`);
+  const fs = await ev(`[...document.querySelectorAll('#start-input, #end-input, #plan-departure, #route-name, #supply-interval, #account-user')].map(e => getComputedStyle(e).fontSize).join(',')`);
   check('Eingabefelder 16 px (kein Auto-Zoom)', fs.split(',').every(v => v === '16px'), fs);
   const btn = await ev(`(() => { const r = document.querySelector('#btn-locate').getBoundingClientRect(); return Math.round(r.width) + '×' + Math.round(r.height); })()`);
   check('Tippfläche Standort-Knopf ≥ 44 px', btn.split('×').every(v => +v >= 44), btn);

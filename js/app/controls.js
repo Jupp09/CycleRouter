@@ -4,7 +4,7 @@
  * blendet modusabhängige Felder (`data-show`) ein und aus.
  */
 import { storage, newSeed, formatDuration } from '../utils.js';
-import { state, provider, activeBreakdown, departureFixed, loopByTime, clampDuration } from './state.js';
+import { state, provider, activeBreakdown, departureFixed, departureLabel, loopByTime, clampDuration } from './state.js';
 import { $, $$, ui } from './dom.js';
 import { clearRoute, calcAB, generate, recalc } from './pipeline.js';
 import { checkpoint } from './history.js';
@@ -32,7 +32,8 @@ export function syncUi() {
   $('#supply-enabled').checked = state.supply.enabled;
   $('#supply-options').hidden = !state.supply.enabled;
   $('#supply-interval').value = state.supply.intervalKm;
-  $('#departure').value = state.supply.departure;
+  // Abfahrt gibt es nur im Formular; Stopps und Mehrtagestour zeigen sie als Zeile mit „Abfahrt ändern“ (planView.js)
+  for (const t of $$('.departure-text')) t.textContent = departureLabel();
   // Abfahrt im Formular: leer, solange keine festgelegt ist (dann rechnet das Ergebnis mit „jetzt“)
   $('#plan-departure').value = departureFixed() ? state.supply.departure : '';
 

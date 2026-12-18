@@ -47,7 +47,7 @@ export default async function ({ app, page: newPage, check, step, sleep }) {
   check('Route mit Stopps', await page.waitFor(SUPPLY_DONE, 150000));
   note = await page.ev(NOTE);
   // Im Sommer geht die Sonne vor 05:00 auf – dann ist die Abfahrt schon hell
-  const early = await page.ev(`(async () => (await import('/js/sun.js')).sunTimes(50.94, 6.95, new Date(document.querySelector('#departure').value)).rise.getHours() >= 5)()`);
+  const early = await page.ev(`(async () => (await import('/js/sun.js')).sunTimes(50.94, 6.95, new Date(document.querySelector('#plan-departure').value)).rise.getHours() >= 5)()`);
   if (early) check('Warnung vor Sonnenaufgang', /^(Abfahrt 05:00, Sonnenaufgang \d\d:\d\d – etwa .+ im Dunkeln\.|Ankunft ca\. \d\d:\d\d vor Sonnenaufgang \(\d\d:\d\d\) – Fahrt im Dunkeln\.)$/.test(note.text) && note.warn, note.text);
   else check('Im Sommer: Abfahrt um 05:00 schon hell', !note.warn, note.text);
   await page.shot('2-vor-sonnenaufgang');
@@ -67,9 +67,11 @@ export default async function ({ app, page: newPage, check, step, sleep }) {
   if (times.lastStop) check('Ankunft liegt nach dem letzten Stopp', times.end > times.lastStop);
 
   step('Abfahrt im Formular leeren, während Stopps an sind');
-  const before = await page.ev(`document.querySelector('#departure').value`);
+  const SUPPLY_DEPARTURE = `(async () => (await import('/js/app/state.js')).state.supply.departure)()`;
+  const before = await page.ev(SUPPLY_DEPARTURE);
   await page.ev(`{ const el = document.querySelector('#plan-departure'); el.value = ''; el.dispatchEvent(new Event('change', { bubbles: true })); } true`);
-  const after = await page.ev(`({ form: document.querySelector('#plan-departure').value, supply: document.querySelector('#departure').value, status: document.querySelector('#status').textContent })`);
+  const after = { ...await page.ev(`({ form: document.querySelector('#plan-departure').value, status: document.querySelector('#status').textContent })`),
+    supply: await page.ev(SUPPLY_DEPARTURE) };
   check('Abfahrt bleibt, Formular zeigt sie wieder, Statuszeile sagt warum',
     after.supply === before && after.form === before && after.status.startsWith('Verpflegungsstopps brauchen eine Abfahrt'), JSON.stringify(after));
 }

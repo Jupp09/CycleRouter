@@ -207,7 +207,7 @@ function renderRegions(r) {
 }
 
 let hintRequest = 0;
-/** Hinweis unter der Abfahrtszeit, wenn am Startort an diesem Tag ein Feiertag ist. */
+/** Hinweis unter der Abfahrt (#plan-departure), wenn am Startort an diesem Tag ein Feiertag ist. */
 async function updateDepartureHint() {
   const el = $('#departure-hint');
   const id = ++hintRequest; // nur die jüngste Anfrage darf den Hinweis setzen
@@ -225,7 +225,7 @@ async function updateDepartureHint() {
   }
 }
 
-/** Neue Abfahrtszeit (auch aus der Mehrtagestour) übernehmen und Stopps/Unterkünfte neu planen. */
+/** Neue Abfahrtszeit übernehmen (es gibt nur das eine Feld im Formular) und Stopps/Unterkünfte neu planen. */
 export function setDeparture(value, { replan }) {
   state.supply.departure = value || defaultDeparture();
   syncUi();
@@ -247,7 +247,6 @@ $('#supply-interval').addEventListener('change', e => {
   syncUi();
   if (state.supply.enabled) replanStops();
 });
-$('#departure').addEventListener('change', e => setDeparture(e.target.value, { replan: state.supply.enabled }));
 // Abfahrt im Formular: optional; leer = keine festgelegte Abfahrt. Eine Route wird neu dargestellt (die Abschnitte
 // kommen aus dem Cache), damit Ankunft, Tageslicht und Wetter die neue Zeit zeigen.
 $('#plan-departure').addEventListener('change', e => {

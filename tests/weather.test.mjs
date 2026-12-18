@@ -68,7 +68,7 @@ export default async function ({ app, page: newPage, check, step, sleep }) {
   check('Sparsam: höchstens 2 Anfragen trotz mehrfacher Anzeige', requests >= 1 && requests <= 2, requests);
 
   step('Abfahrt jenseits der Vorhersage');
-  await page.ev(`(() => { const d = document.querySelector('#departure'), n = new Date(); n.setDate(n.getDate() + 20);
+  await page.ev(`(() => { const d = document.querySelector('#plan-departure'), n = new Date(); n.setDate(n.getDate() + 20);
     const pad = x => String(x).padStart(2, '0');
     d.value = n.getFullYear() + '-' + pad(n.getMonth() + 1) + '-' + pad(n.getDate()) + 'T10:00';
     d.dispatchEvent(new Event('change')); return true; })()`);
