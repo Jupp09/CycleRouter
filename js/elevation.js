@@ -185,6 +185,7 @@ export function createElevation(container, { onHover }) {
   let pos = null;          // Tastaturposition in Metern (null = keine)
   let place = null;        // zeigt Cursor und Infofeld an einer Stelle der aktuellen Zeichnung
   let hideCursor = null;
+  let range = null;        // Tagesauswahl: {from, to} in m – außerhalb blass (null = ganze Route)
 
   const summary = document.createElement('p');
   summary.id = `${container.id}-summary`;
@@ -232,6 +233,13 @@ export function createElevation(container, { onHover }) {
     const runs = categoryRuns(segments, kind, cum, x);
     if (kind === 'grade') drawGradeFill(svg, area, runs, m.top, h);
     el('path', { class: 'line', d: path }, svg);
+
+    // Tagesauswahl: die anderen Tage blass überdecken, der gewählte bleibt unverändert
+    if (range) {
+      for (const [a, b] of [[0, range.from], [range.to, distance]]) {
+        if (b - a > 1) el('rect', { class: 'dim', x: x(a), y: m.top - 4, width: x(b) - x(a), height: h + 4 + BAND.gap + BAND.height }, svg);
+      }
+    }
 
     // Farbband unter dem Profil
     for (const run of runs) {
@@ -314,7 +322,8 @@ export function createElevation(container, { onHover }) {
   function drawIfChanged() {
     // Was das Profil zeichnet, nicht das Routenobjekt: Die Pipeline zeigt nach jedem Schritt ein neues, oft mit
     // derselben Linie (Feiertage, Regionen). Steigungen hängen nur an den Koordinaten.
-    const now = { coords: route?.coords, segments: route?.segments, kind, w: container.clientWidth, h: container.clientHeight, font: getComputedStyle(document.documentElement).fontSize };
+    const now = { coords: route?.coords, segments: route?.segments, kind, w: container.clientWidth, h: container.clientHeight, font: getComputedStyle(document.documentElement).fontSize,
+      from: range?.from, to: range?.to };
     if (drawn && Object.keys(now).every(k => now[k] === drawn[k])) return;
     drawn = now;
     draw();
@@ -338,6 +347,8 @@ export function createElevation(container, { onHover }) {
       drawIfChanged();
     },
     setKind(k) { kind = k; drawIfChanged(); },
+    /** Nur ein Stück hervorheben ({from, to} in m, z. B. ein Tag der Mehrtagestour), null = ganze Route. */
+    setRange(r) { range = r ? { from: r.from, to: r.to } : null; drawIfChanged(); },
     /** Stelle `along` (m) anzeigen – wenn die Maus über der Routenlinie auf der Karte ist oder sie angetippt wurde. */
     showAt(along) { place?.(along); },
     /** Anzeige von showAt beenden; eine Tastaturposition im Profil bleibt dann stehen. */

@@ -150,6 +150,25 @@ async function stagesAndStays({ app, page: newPage, check, step, sleep }) {
   check('„als FIT“: eine Datei je Tag', await waitFor(`window.__dl.length === ${days}`, 10000) && await ev(`window.__dl.every(d => d.name.endsWith('.fit'))`),
     await ev(`window.__dl.map(d => d.name).join(', ')`));
 
+  step('Tagesauswahl');
+  // „Alle | Tag 1 … n“ über der Liste: ein Tag blendet die anderen Zeilen, Stopps und Wetterzeilen aus
+  check('Leiste mit „Alle“ und einem Knopf je Tag', await ev(`!document.querySelector('#day-tabs').hidden
+    && document.querySelectorAll('#day-tabs [role="radio"]').length === ${days} + 1
+    && document.querySelector('#day-tabs [data-day="0"]').getAttribute('aria-checked') === 'true'`));
+  const fullKm = await ev(`document.querySelector('#stat-dist').textContent`);
+  await ev(`document.querySelector('#day-tabs [data-day="2"]').click(); true`);
+  const shown = await ev(`({ rows: [...document.querySelectorAll('#stage-list > li')].filter(li => !li.hidden).map(li => li.dataset.day),
+    open: document.querySelector('#stage-list > li[data-day="2"] details')?.open,
+    checked: document.querySelector('#day-tabs [data-day="2"]').getAttribute('aria-checked'),
+    km: document.querySelector('#stat-dist').textContent,
+    weather: [...document.querySelector('#weather-summary').children].filter(e => !e.hidden).map(e => e.textContent) })`);
+  check('Nur Tag 2 sichtbar und aufgeklappt', JSON.stringify(shown.rows) === '["2"]' && shown.open && shown.checked === 'true', JSON.stringify(shown));
+  check('Kennzahlen gelten für Tag 2', shown.km !== fullKm, `${shown.km} statt ${fullKm}`);
+  check('Wetter nur für Tag 2', shown.weather.length === 1 && shown.weather[0].startsWith('Tag 2 · '), JSON.stringify(shown.weather));
+  await ev(`document.querySelector('#day-tabs [data-day="0"]').click(); true`);
+  check('„Alle“ zeigt wieder jede Zeile', await ev(`[...document.querySelectorAll('#stage-list > li')].every(li => !li.hidden)
+    && document.querySelector('#stat-dist').textContent === ${JSON.stringify(fullKm)}`));
+
   step('Länge von Tag 2 im Fenster ändern');
   // Länge eines Tages auf der Route ohne Übernachtungen (darauf bezieht sich der Regler), dazu die Anpassung
   const split = `(async () => {

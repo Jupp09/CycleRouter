@@ -228,6 +228,10 @@ export function createMap(el, { onClick, onMarkerDrag, onRouteHover = () => {}, 
 
   const markerLayer = L.layerGroup().addTo(map);
   const routeLayer = L.layerGroup().addTo(map);
+  // Tagesauswahl einer Mehrtagestour: blasse Überdeckung der anderen Tage, über der Route, unter den Markern.
+  // Eigene Ebene, damit die Linie des gewählten Tags bleibt, wie sie ist (auch nach Untergrund eingefärbt).
+  map.createPane('routeDim').style.zIndex = '410';
+  const dimLayer = L.layerGroup().addTo(map);
   const stayLayer = L.layerGroup().addTo(map);
   // Verpflegung, Trinkwasser und Suchtreffer liegen gemeinsam in poiLayer: Auf kleinen Zoomstufen fasst
   // refreshPois nahe Marker zu einem zusammen (sie überdeckten sich sonst, v. a. in Städten). Start, Ziel und
@@ -448,6 +452,20 @@ export function createMap(el, { onClick, onMarkerDrag, onRouteHover = () => {}, 
       }
       flush();
       hit().addTo(routeLayer);
+    },
+
+    /**
+     * Stücke der Route blass überdecken: [[coords], …] – die Tage außerhalb der Tagesauswahl (leer/null = keine).
+     * Nicht interaktiv: Maus und Finger erreichen darunter weiter die Routenlinie.
+     */
+    setDimmed(parts) {
+      dimLayer.clearLayers();
+      for (const coords of parts || []) {
+        if (coords.length < 2) continue;
+        L.polyline(coords.map(c => [c[0], c[1]]), {
+          pane: 'routeDim', interactive: false, lineCap: 'round', lineJoin: 'round', color: '#e5e7eb', weight: 14, opacity: 0.85,
+        }).addTo(dimLayer);
+      }
     },
 
     /** Verpflegungsstopps: [{id, lat, lon, icon, warn, title?, popup: HTMLElement}] */

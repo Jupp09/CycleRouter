@@ -17,13 +17,13 @@ import {
   storage, indexAtDistance, cumulativeAscent, estimateTime, formatKm, formatM, formatDuration, formatDayDate,
   formatClock, formatWeekday, osmNoteUrl, clampInt,
 } from '../utils.js';
-import { state, on, departureDate, originRoute } from './state.js';
-import { $, $$, el, textLines, externalLink, linkButton, flashStatus, osmLinks, popupBox } from './dom.js';
-import { map } from './mapView.js';
+import { state, on, emit, departureDate, originRoute } from './state.js';
+import { $, $$, el, span, textLines, externalLink, linkButton, flashStatus, osmLinks, popupBox } from './dom.js';
+import { map, drawDayFocus } from './mapView.js';
 import { replanStops } from './pipeline.js';
 import { setDeparture } from './supplyView.js';
 import { exportGpx, exportFit, gpxName } from './exportView.js';
-import { setSheet } from './sheetView.js';
+import { setSheet, sheetCovered } from './sheetView.js';
 import { checkpoint } from './history.js';
 import { syncRideButtons } from './rideView.js';
 
@@ -46,6 +46,8 @@ const FIT_LABEL = { ok: 'im Budget', maybe: 'evtl. im Budget', over: 'über Budg
 /** Knopf, Zusammenfassung, Tagesliste mit Unterkunftswahl und Unterkunfts-Marker auf der Karte. */
 function renderStages() {
   const box = $('#stages');
+  $('#day-tabs').hidden = true; // nur mit aufgeteilter Route (renderDayTabs)
+  $('#btn-day-prev').hidden = $('#btn-day-next').hidden = true;
   const r = state.route;
   const origin = originRoute();
   const candidate = !!origin && isMultiDayCandidate(origin, state.stays.maxKm);
@@ -56,11 +58,11 @@ function renderStages() {
   syncSheetActions(false);
   const plan = r?.stays;
   map.setStays(plan ? stayMarkers(plan) : []);
-  if (box.hidden) return;
+  if (box.hidden) { state.day = 0; return; }
 
   renderMultiDayButton(origin, gpx);
   $('#stages-body').hidden = !state.multiDay || !plan;
-  if (!plan) return;
+  if (!plan) { if (!state.staysLoading) state.day = 0; return; } // neue Aufteilung beginnt mit allen Tagen
 
   $('#stage-departure').value = state.supply.departure;
   const stats = stageStats(r, state.bike);
@@ -71,10 +73,103 @@ function renderStages() {
     + (chosen.length ? ` · Übernachtungen geschätzt ${sum('min')}–${sum('max')} €` : '')
     + (missing ? ` · für ${missing} ${missing === 1 ? 'Nacht' : 'Nächte'} keine passende Unterkunft gefunden` : '');
 
+  // Gewählter Tag nicht mehr da (weniger Tage nach einer Neuplanung) → alle Tage
+  if (state.day > stats.length) state.day = 0;
   const start = departureDate();
   const times = dayTimes(r, start, state.bike);
-  $('#stage-list').replaceChildren(...stats.map((s, i) => dayRow(r, plan, s, i, start, times[i])));
+  // Tageslicht: Sonnenaufgang am Start des Tages, Sonnenuntergang an seinem Ziel
+  const lights = stats.map((s, i) => daylightNote(times[i], r.coords[indexAtDistance(r, s.from)], r.coords[indexAtDistance(r, s.to)]));
+  const warnings = stats.map((s, i) => dayWarnings(plan.nights[i], lights[i]));
+  renderDayTabs(stats, start, warnings);
+  // Handy, Kurzzeile: ‹ › blättern von „alle Tage“ über Tag 1 bis zum letzten Tag
+  const prev = $('#btn-day-prev'), next = $('#btn-day-next');
+  prev.hidden = next.hidden = false;
+  prev.disabled = state.day === 0;
+  next.disabled = state.day === stats.length;
+  prev.setAttribute('aria-label', state.day > 1 ? `Zurück zu Tag ${state.day - 1}` : 'Zurück zu allen Tagen');
+  next.setAttribute('aria-label', `Weiter zu Tag ${Math.min(stats.length, state.day + 1)}`);
+  $('#stage-list').replaceChildren(...stats.map((s, i) => dayRow(plan, s, i, start, lights[i], warnings[i])));
 }
+
+// ---------- Tagesauswahl ----------
+
+/**
+ * Hinweise zu einem Tag: Tageslicht reicht nicht, keine Unterkunft, über Budget, Saison, veraltete Angaben.
+ * Sie stehen als Badges im Tag, als Symbol in seiner Kopfzeile und als Punkt an seinem Knopf in der Tagesauswahl.
+ * → [{text, warn}] – `warn: false` für Angaben, die nur zur Vorsicht mahnen („evtl. im Budget“).
+ */
+function dayWarnings(night, light) {
+  const out = [];
+  if (light?.warn) out.push({ text: DAYLIGHT_SHORT, warn: true });
+  const c = night?.chosen;
+  if (night && !night.options.length) out.push({ text: 'keine Unterkunft gefunden', warn: true });
+  if (c?.fit === 'over') out.push({ text: `über Budget (${state.stays.budget} €)`, warn: true });
+  if (c?.fit === 'maybe') out.push({ text: `evtl. über Budget (${state.stays.budget} €)`, warn: false });
+  if (c?.open === 'season') out.push({ text: 'Saison prüfen', warn: true });
+  if (c?.stale) {
+    const year = lastConfirmed(c.poi);
+    out.push({ text: year ? `Angaben von ${year} – vorher prüfen` : 'Angaben evtl. veraltet', warn: true });
+  }
+  return out;
+}
+
+const DAYLIGHT_SHORT = 'Tageslicht reicht nicht';
+
+/** Wochentag kurz, z. B. „Sa“ (für die Knöpfe der Tagesauswahl). */
+const weekdayShort = d => d.toLocaleDateString('de-DE', { weekday: 'short' }).replace('.', '');
+
+/**
+ * Knöpfe „Alle | 1 | 2 | …“ über den Kennzahlen (#day-tabs): Ein Tag zeigt Kennzahlen, Karte, Höhenprofil,
+ * Stopps, Wasser, Wetter und Anstiege nur für diesen Tag. Ein Punkt markiert Tage mit Hinweis.
+ */
+function renderDayTabs(stats, start, warnings) {
+  const tabs = $('#day-tabs');
+  tabs.hidden = false;
+  const make = (day, label, sub, aria, warn) => {
+    const b = el('button', warn ? 'has-warn' : '');
+    b.type = 'button';
+    b.setAttribute('role', 'radio');
+    b.dataset.day = String(day);
+    const on = state.day === day;
+    b.setAttribute('aria-checked', String(on));
+    b.tabIndex = on ? 0 : -1; // eine Tabulatorstelle (wie radioGroup in dom.js – die Knöpfe entstehen erst hier)
+    b.setAttribute('aria-label', aria);
+    const small = el('small', '', sub);
+    b.append(span('', label), small);
+    return b;
+  };
+  tabs.replaceChildren(
+    make(0, 'Alle', `${stats.length} Tage`, `Alle ${stats.length} Tage`, false),
+    ...stats.map((s, i) => {
+      const date = new Date(start.getFullYear(), start.getMonth(), start.getDate() + i);
+      const warn = warnings[i].some(w => w.warn);
+      return make(s.day, String(s.day), weekdayShort(date), `Tag ${s.day}, ${formatDayDate(date)}${warn ? ' – mit Hinweis' : ''}`, warn);
+    }),
+  );
+}
+
+/** Tag in der Tagesauswahl wählen (0 = alle) – die Ansichten folgen über das Ereignis 'day'. */
+function setDay(day) {
+  if (day === state.day) return;
+  state.day = day;
+  if (day) openDay = day; // die Zeile des Tags aufgeklappt zeigen
+  emit('day');
+}
+
+$('#btn-day-prev').addEventListener('click', () => setDay(Math.max(0, state.day - 1)));
+$('#btn-day-next').addEventListener('click', () => setDay(Math.min(state.route?.stays?.days ?? 0, state.day + 1)));
+
+$('#day-tabs').addEventListener('click', e => {
+  const b = e.target.closest('button[data-day]');
+  if (b) setDay(Number(b.dataset.day));
+});
+
+on('day', () => {
+  renderStages();
+  // Karte auf den Tag (bzw. die ganze Route) einpassen – nur hier, beim Wechsel durch den Nutzer
+  const coords = drawDayFocus() || state.route?.coords;
+  if (coords?.length) map.fitRoute(coords, { bottom: sheetCovered() });
+});
 
 /** Marker der gewählten Unterkünfte für die Karte. */
 function stayMarkers(plan) {
@@ -106,27 +201,69 @@ function renderMultiDayButton(origin, gpx) {
   err.textContent = state.staysError || '';
 }
 
+/** Aufgeklappte Tageszeile (0 = keine): bleibt beim Neuzeichnen offen, und nur eine ist offen (Akkordeon). */
+let openDay = 0;
+
+/** Kleines Warndreieck (statisches SVG) für die Kopfzeile eines Tages. */
+function warnIcon() {
+  const i = span('warn-icon');
+  i.innerHTML = '<svg viewBox="0 0 24 24" aria-hidden="true"><path d="M12 3 2 20h20L12 3z"/><path d="M12 10v4M12 17v.5"/></svg>';
+  return i;
+}
+
 /**
- * Eine Tageszeile: Datum, Kennzahlen, Tageslicht, „Als GPX“, „Als FIT“, „Länge ändern“ und die Nacht danach.
- * @param {Route} r @param {any} plan @param {any} s Tag aus stageStats @param {number} i
- * @param {Date} start Abfahrt am ersten Tag @param {{start: Date, end: Date}} time Abfahrt und Ankunft dieses Tages
+ * Eine Tageszeile als einklappbarer Block (<details>): Kopfzeile mit Tag, Datum, Kennzahlen und der Unterkunft
+ * danach, bei Hinweisen ein Warnsymbol. Aufgeklappt: Tageslicht, Hinweise als Badges, die Nacht (Auswahlliste,
+ * Preis, Links) und „Länge ändern“, „Als GPX“, „Als FIT“. Mit gewähltem Tag (Tagesauswahl) steht nur dieser da.
+ * @param {any} plan @param {any} s Tag aus stageStats @param {number} i @param {Date} start Abfahrt am ersten Tag
+ * @param {{text: string, warn: boolean} | null} light Tageslicht-Hinweis @param {{text: string, warn: boolean}[]} warnings
  */
-function dayRow(r, plan, s, i, start, time) {
+function dayRow(plan, s, i, start, light, warnings) {
   const li = document.createElement('li');
-  const day = document.createElement('div');
-  day.className = 'day';
+  li.dataset.day = String(s.day);
+  li.hidden = !!state.day && state.day !== s.day;
+  const details = document.createElement('details');
+  details.className = 'stage';
+  details.open = openDay === s.day || state.day === s.day;
+  details.addEventListener('toggle', () => {
+    if (details.open) {
+      openDay = s.day;
+      // Akkordeon: die anderen Tage zuklappen (per Skript statt <details name>, das ältere Browser nicht kennen)
+      for (const d of $$('#stage-list details.stage')) if (d !== details) d.open = false;
+    } else if (openDay === s.day) openDay = 0;
+  });
+
+  const summary = document.createElement('summary');
+  const num = span('num', String(s.day));
+  num.setAttribute('aria-hidden', 'true');
+  const head = span('head');
   const date = new Date(start.getFullYear(), start.getMonth(), start.getDate() + i);
-  day.innerHTML = '<span></span><small></small>';
-  day.firstChild.textContent = `Tag ${s.day} · ${formatDayDate(date)}`;
+  const day = span('day');
   // „fest“: Länge vom Nutzer festgelegt (im Fenster „Länge ändern“ wieder freizugeben)
-  day.lastChild.textContent = `${formatKm(s.distance)} · ${formatM(s.ascent)} ↑ · ca. ${formatDuration(s.time)}`
-    + (plan.fixed[i] ? ' · fest' : '');
-  const gpx = linkButton('Als GPX', () => exportGpx([dayFile(s)]));
-  gpx.setAttribute('aria-label', `Tag ${s.day} als GPX exportieren`);
-  const fit = linkButton('Als FIT', () => exportFit([dayFile(s)]));
-  fit.setAttribute('aria-label', `Tag ${s.day} als FIT-Kurs exportieren`);
+  day.append(span('', `Tag ${s.day} · ${formatDayDate(date)}`),
+    el('small', '', `${formatKm(s.distance)} · ${formatM(s.ascent)} ↑ · ca. ${formatDuration(s.time)}${plan.fixed[i] ? ' · fest' : ''}`));
+  head.append(day, span('stay-line', stayLine(plan.nights[i])));
+  summary.append(num, head);
+  if (warnings.some(w => w.warn)) {
+    const icon = warnIcon();
+    icon.append(span('sr-only', ` – ${warnings.length === 1 ? '1 Hinweis' : `${warnings.length} Hinweise`}`));
+    summary.append(icon);
+  }
+  details.append(summary);
+
+  const body = el('div', 'stage-body');
+  if (light) body.append(el('small', 'sun' + (light.warn ? ' warn' : ''), light.text));
+  const badges = warnings.filter(w => w.text !== DAYLIGHT_SHORT); // das sagt die Zeile darüber schon
+  if (badges.length) {
+    const box = el('p', 'badges');
+    box.append(...badges.map(w => span('badge' + (w.warn ? ' warn' : ''), w.text)));
+    body.append(box);
+  }
+  // Nacht nach diesem Tag (bzw. am Ziel nach dem letzten Tag)
+  const night = plan.nights[i];
+  if (night) body.append(renderNight(night));
+
   const actions = el('div', 'day-links');
-  actions.append(gpx, fit);
   // Der letzte Tag ist immer der Rest der Strecke – seine Länge ergibt sich aus den anderen
   if (i < plan.days - 1) {
     const edit = linkButton('Länge ändern', () => openStageDialog(plan, i));
@@ -135,17 +272,29 @@ function dayRow(r, plan, s, i, start, time) {
     edit.disabled = !!state.staysLoading;
     actions.append(edit);
   }
-  li.append(day);
-  // Tageslicht: Sonnenaufgang am Start des Tages, Sonnenuntergang an seinem Ziel
-  const light = daylightNote(time, r.coords[indexAtDistance(r, s.from)], r.coords[indexAtDistance(r, s.to)]);
-  if (light) {
-    li.append(el('small', 'sun' + (light.warn ? ' warn' : ''), light.text));
+  const gpx = linkButton('Als GPX', () => exportGpx([dayFile(s)]));
+  gpx.setAttribute('aria-label', `Tag ${s.day} als GPX exportieren`);
+  const fit = linkButton('Als FIT', () => exportFit([dayFile(s)]));
+  fit.setAttribute('aria-label', `Tag ${s.day} als FIT-Kurs exportieren`);
+  actions.append(gpx, fit);
+  if (!state.day) {
+    const show = linkButton('Nur diesen Tag zeigen', () => setDay(s.day));
+    show.setAttribute('aria-label', `Nur Tag ${s.day} zeigen – Karte, Höhenprofil, Stopps und Wetter`);
+    actions.append(show);
   }
-  li.append(actions);
-  // Nacht nach diesem Tag (bzw. am Ziel nach dem letzten Tag)
-  const night = plan.nights[i];
-  if (night) li.append(renderNight(night));
+  body.append(actions);
+  details.append(body);
+  li.append(details);
   return li;
+}
+
+/** Zweite Zeile im Kopf eines Tages: die Unterkunft danach, z. B. „🏨 Hotel Post · ca. 70–110 €“. */
+function stayLine(night) {
+  if (!night) return 'Ziel';
+  const c = night.chosen;
+  if (!c) return night.options.length ? 'Unterkunft wählen' : 'Keine Unterkunft gefunden';
+  const t = STAY_TYPES[c.poi.type];
+  return `${t.icon} ${c.poi.name || t.label} · ${priceLabel(c.price)}${night.end ? ' · am Ziel' : ''}`;
 }
 
 // ---------- Fenster „Länge ändern“ ----------
@@ -241,7 +390,11 @@ function setDayLength(i, km, bases) {
   replanStops();
 }
 
-/** Eine Nacht: Auswahlliste der Unterkünfte, Preis/Budget/Saison und Links. */
+/**
+ * Eine Nacht: Auswahlliste der Unterkünfte, darunter Art, Preis und Umweg (Budget, Saison und veraltete Angaben
+ * stehen als Badges am Tag, dayWarnings), „Preis prüfen“ und „Auf der Karte“. Seltenes (Webseite, Fehler melden,
+ * Ausblenden) im Menü „⋯“, damit nicht unter jedem Tag fünf Links stehen.
+ */
 function renderNight(night) {
   const box = document.createElement('div');
   box.className = 'night';
@@ -272,18 +425,40 @@ function renderNight(night) {
 
   const c = night.chosen;
   const meta = document.createElement('span');
-  meta.className = 'meta' + (c.fit === 'over' || c.open === 'season' || c.stale ? ' over' : '');
-  meta.textContent = `${STAY_TYPES[c.poi.type].label} · ${priceLabel(c.price)} – ${FIT_LABEL[c.fit]} (Budget ${state.stays.budget} €)`
-    + (AVAILABILITY_LABEL[c.open] ? ` · ${AVAILABILITY_LABEL[c.open]}` : '')
-    + (c.poi.type === 'shelter' && shelterFacts(c.poi) ? ` · ${shelterFacts(c.poi)}` : '')
-    + (c.stale ? ` · Angaben von ${lastConfirmed(c.poi)} – evtl. veraltet, vorher prüfen` : '');
+  meta.className = 'meta';
+  meta.textContent = `${STAY_TYPES[c.poi.type].label} · ${priceLabel(c.price)} · ${formatKm(c.offset)} neben der Route`
+    + (c.open === 'open' ? ` · ${AVAILABILITY_LABEL.open}` : '')
+    + (c.poi.type === 'shelter' && shelterFacts(c.poi) ? ` · ${shelterFacts(c.poi)}` : '');
 
-  const links = stayLinks(night);
-  links.prepend(linkButton('Auf der Karte zeigen', () => map.openStay(c.poi.id)));
-  links.append(linkButton('Ausblenden', () => hideStay(night),
-    'Diese Unterkunft nicht mehr vorschlagen (z. B. existiert nicht oder bietet keine Übernachtung)'));
+  const links = document.createElement('div');
+  links.className = 'links';
+  links.append(...bookingLinks(night), linkButton('Auf der Karte', () => map.openStay(c.poi.id)), moreMenu(night));
   box.append(select, meta, links);
   return box;
+}
+
+/** Menü „⋯“ einer Nacht: Webseite, Fehler melden (Hinweis in OpenStreetMap), Ausblenden. */
+function moreMenu(night) {
+  const { poi } = night.chosen;
+  const menu = el('details', 'more-menu');
+  const summary = el('summary', '', '⋯');
+  summary.setAttribute('aria-label', 'Weitere Aktionen zur Unterkunft');
+  summary.title = 'Weitere Aktionen';
+  const list = el('div', 'more-menu-list');
+  const web = websiteLink(poi);
+  if (web) list.append(web);
+  list.append(externalLink('Fehler melden', osmNoteUrl(poi)),
+    linkButton('Ausblenden', () => hideStay(night), 'Diese Unterkunft nicht mehr vorschlagen (z. B. existiert nicht oder bietet keine Übernachtung)'));
+  menu.append(summary, list);
+  // Schließen, wenn der Fokus das Menü verlässt (wie ein Ausklappmenü)
+  menu.addEventListener('focusout', e => { if (!menu.contains(/** @type {Node} */ (e.relatedTarget))) menu.open = false; });
+  return menu;
+}
+
+/** Link „Webseite“ einer Unterkunft (nur http/https; Shelter haben ihre Seite schon als „Infos & Buchung“) oder null. */
+function websiteLink(poi) {
+  const web = poi.type !== 'shelter' && websiteOf(poi);
+  return web && /^https?:[/][/]/i.test(web) ? externalLink('Webseite', web) : null;
 }
 
 /** Eintrag der Auswahlliste, z. B. „🏨 Hotel Post 3★ · ca. 70–110 € · 0,8 km“. */
@@ -304,11 +479,11 @@ function stayPopup(night) {
     // Bei Unterkünften meist die Rezeptionszeiten – nur zeigen; fehlende sind keinen Hinweis wert
     ...(poi.tags.opening_hours ? [`Öffnungszeiten: ${poi.tags.opening_hours}`] : []),
     ...(poi.type === 'shelter' ? [shelterFacts(poi), SHELTER_NOTE].filter(Boolean) : []),
-  ]), osmLinks(poi, bookingLinks(night))); // Preis/Webseite + In OSM ansehen, Bearbeiten, Fehler melden
+  ]), osmLinks(poi, popupLinks(night))); // Preis/Webseite + In OSM ansehen, Bearbeiten, Fehler melden
   return box;
 }
 
-/** Preis prüfen und Webseite der gewählten Unterkunft → [Link]. */
+/** „Preis prüfen“ (bei Sheltern „Infos & Buchung“) der gewählten Unterkunft → [Link]. */
 function bookingLinks(night) {
   const { poi } = night.chosen;
   // Shelter: eine Seite für Infos und Buchung (oft udinaturen.dk), ohne Preissuche; ohne Seite und Namen kein Link
@@ -316,18 +491,13 @@ function bookingLinks(night) {
     const page = priceLink(poi, night);
     return page ? [externalLink('Infos & Buchung', page)] : [];
   }
-  const links = [externalLink('Preis prüfen', priceLink(poi, night))];
-  const web = websiteOf(poi);
-  if (web && /^https?:\/\//i.test(web)) links.push(externalLink('Webseite', web));
-  return links;
+  return [externalLink('Preis prüfen', priceLink(poi, night))];
 }
 
-/** Links in der Etappenliste: Preis, Webseite und „Fehler melden“ (Hinweis in OpenStreetMap – Mapper vor Ort korrigieren ihn). */
-function stayLinks(night) {
-  const box = document.createElement('div');
-  box.className = 'links';
-  box.append(...bookingLinks(night), externalLink('Fehler melden', osmNoteUrl(night.chosen.poi)));
-  return box;
+/** Links im Karten-Popup einer Unterkunft: Preis prüfen und Webseite. */
+function popupLinks(night) {
+  const web = websiteLink(night.chosen.poi);
+  return [...bookingLinks(night), ...(web ? [web] : [])];
 }
 
 /** Unterkunft nie wieder vorschlagen (z. B. existiert nicht, keine Übernachtung möglich) – wird mit dem Konto abgeglichen. */
