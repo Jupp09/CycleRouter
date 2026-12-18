@@ -166,7 +166,7 @@ export function openExport(day = state.day) {
 
 scopeGroup.addEventListener('click', e => {
   const b = e.target.closest('button[data-value]');
-  if (!b || b.disabled) return;
+  if (!b || b.disabled || b.hidden) return;
   choice.scope = b.dataset.value;
   renderExport();
 });
@@ -181,8 +181,11 @@ formatGroup.addEventListener('click', e => {
 $('#export-go').addEventListener('click', () => {
   dialog.close('ok');
   if (choice.format === 'roadbook') { $('#btn-roadbook').click(); return; }
-  const files = choice.scope === 'days' ? days().map(dayFile)
-    : choice.scope === 'day' ? [dayFile(days()[choice.day - 1])]
+  // Die Tage können sich geändert haben, während das Fenster offen war (Neuplanung, Mehrtagestour aus) –
+  // dann gilt, was noch da ist, statt eines Fehlers
+  const list = days(), one = list[choice.day - 1];
+  const files = choice.scope === 'days' && list.length ? list.map(dayFile)
+    : choice.scope === 'day' && one ? [dayFile(one)]
     : [{ name: gpxName() }];
   (choice.format === 'fit' ? exportFit : exportGpx)(files);
 });
