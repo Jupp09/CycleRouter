@@ -182,6 +182,7 @@
           <label class="label" for="plan-departure">Abfahrt <span class="optional">· optional</span></label>
           <input id="plan-departure" type="datetime-local" aria-describedby="plan-departure-hint">
           <p class="hint" id="plan-departure-hint">Für Ankunftszeit, Tageslicht und Wetter unterwegs.</p>
+          <p class="hint holiday" id="departure-hint" hidden></p>
         </div>
         <details class="more-options" id="more-options">
           <summary>Mehr Optionen<span id="more-options-active"></span></summary>
@@ -247,13 +248,12 @@
           <p class="hint warn" id="stages-error" hidden></p>
           <div id="stages-body" hidden>
             <p class="hint" id="stages-summary"></p>
-            <label class="field inline">
-              <span>Start</span>
-              <input id="stage-departure" type="datetime-local">
-            </label>
+            <!-- Hinweise aller Tage gebündelt; ein Eintrag wählt seinen Tag (stagesView.js renderTourHints) -->
+            <details class="tour-hints" id="tour-hints" hidden>
+              <summary id="tour-hints-title"></summary>
+              <ul id="tour-hints-list"></ul>
+            </details>
             <ol class="stage-list" id="stage-list"></ol>
-            <p class="stages-export"><button type="button" class="link-btn inline" id="btn-stages-gpx">Alle Tage einzeln als GPX exportieren</button>
-              · <button type="button" class="link-btn inline" id="btn-stages-fit">als FIT</button></p>
             <details class="more">
               <summary>So funktioniert's</summary>
               <p class="hint">Preise sind Schätzungen nach Unterkunftsart und Sternen – den echten Preis zeigt „Preis prüfen“. Budget, km pro Tag und Unterkunftsarten unter Einstellungen.</p>
@@ -264,9 +264,8 @@
       <!-- Wichtigste Aktion nach dem Berechnen: direkt darunter – sekundär, solange die Mehrtagestour angeboten wird -->
       <button id="btn-gpx" class="primary">GPX exportieren</button>
       <p class="hint" id="gpx-hint" hidden></p>
-      <!-- FIT-Kurs (js/fit.js): leise unter der Hauptaktion, wie „Alle Tage einzeln als GPX“ -->
-      <p class="export-more"><button type="button" class="link-btn inline" id="btn-fit"
-        title="Kursdatei für Garmin, Wahoo, Hammerhead u. a.: Verpflegung, Wasser, Übernachtungen und Abbiegungen werden unterwegs angesagt">Als FIT-Kurs für Radcomputer (Garmin, Wahoo …)</button></p>
+      <!-- Alle anderen Exporte (FIT-Kurs, einzelne Tage, Roadbook) in einem Fenster (exportView.js), leise unter der Hauptaktion -->
+      <p class="export-more"><button type="button" class="link-btn inline" id="btn-export" title="FIT-Kurs für Radcomputer (Garmin, Wahoo …), Roadbook zum Drucken, einzelne Tage">Weitere Formate: FIT, Roadbook …</button></p>
       <!-- Hinweise zur Route: Symbole per CSS (.facts > li#… ::before), damit textContent sie nicht löscht -->
       <ul class="facts">
         <li class="hint" id="eurovelo-share" hidden></li>
@@ -318,11 +317,7 @@
                 <span class="unit">km</span>
               </div>
             </div>
-            <label class="field inline">
-              <span>Abfahrt</span>
-              <input id="departure" type="datetime-local">
-            </label>
-            <p class="hint holiday" id="departure-hint" hidden></p>
+            <p class="hint departure-line"><span class="departure-text"></span> · <button type="button" class="link-btn inline departure-edit">Abfahrt ändern</button></p>
             <details class="more">
               <summary>So funktioniert's</summary>
               <p class="hint">Stopps mit Essen (Supermarkt, Bäckerei, Café, Restaurant, Tankstelle), die bei der geschätzten Ankunft geöffnet haben – welche bevorzugt werden, legt der Pausenstil in den Einstellungen fest. Öffentliche Trinkwasserstellen an der Route werden zusätzlich angezeigt.</p>
@@ -748,6 +743,34 @@
   </dialog>
 
   <!-- Mehrtagestour: Länge eines Tages mit Schieberegler; Vorschau läuft beim Ziehen mit (stagesView.js) -->
+  <!-- Exportieren (exportView.js): was (Route, ein Tag, alle Tage einzeln) und in welchem Format -->
+  <dialog id="export-dialog" aria-labelledby="export-title">
+    <form method="dialog">
+      <h2 id="export-title">Exportieren</h2>
+      <div class="field" id="export-scope-field">
+        <span class="label" id="export-scope-label">Was</span>
+        <div class="segmented" id="export-scope" role="radiogroup" aria-labelledby="export-scope-label">
+          <button type="button" role="radio" data-value="route">Ganze Route</button>
+          <button type="button" role="radio" data-value="day" hidden></button>
+          <button type="button" role="radio" data-value="days" hidden>Alle Tage einzeln</button>
+        </div>
+      </div>
+      <div class="field">
+        <span class="label" id="export-format-label">Format</span>
+        <div class="segmented export-formats" id="export-format" role="radiogroup" aria-labelledby="export-format-label">
+          <button type="button" role="radio" data-value="gpx">GPX <small>Navi-Apps</small></button>
+          <button type="button" role="radio" data-value="fit">FIT <small>Radcomputer</small></button>
+          <button type="button" role="radio" data-value="roadbook">Roadbook <small>Drucken</small></button>
+        </div>
+      </div>
+      <p class="hint" id="export-hint"></p>
+      <div class="actions">
+        <button type="button" class="primary" id="export-go"></button>
+        <button value="cancel" formnovalidate>Abbrechen</button>
+      </div>
+    </form>
+  </dialog>
+
   <dialog id="stage-dialog" aria-labelledby="stage-dialog-title">
     <form method="dialog">
       <h2 id="stage-dialog-title"></h2>

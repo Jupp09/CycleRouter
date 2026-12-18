@@ -457,6 +457,26 @@ button.row:disabled { cursor: default; opacity: 0.6; }
 .day-tabs button.has-warn::after {
   content: ""; position: absolute; top: 4px; right: 5px; width: 7px; height: 7px; border-radius: 50%; background: var(--warn-text);
 }
+/* Alle Hinweise der Tour gebündelt über der Liste; ein Eintrag wählt seinen Tag */
+.tour-hints { border: 1px solid var(--warn-text); border-radius: 10px; background: var(--warn-bg); }
+.tour-hints > summary { padding: 8px 12px; font-weight: 600; color: var(--warn-text); cursor: pointer; }
+.tour-hints > summary::before { content: "⚠ "; }
+.tour-hints ul { list-style: none; margin: 0; padding: 0 6px 6px; display: flex; flex-direction: column; gap: 2px; }
+.tour-hint {
+  display: flex; align-items: center; gap: 10px; width: 100%; min-height: 36px; padding: 4px 8px; text-align: left;
+  border: 0; border-radius: 8px; background: var(--panel); color: var(--text); font-weight: 400;
+}
+.tour-hint .day { font-weight: 700; white-space: nowrap; }
+.tour-hint .text { flex: 1; }
+.tour-hint .go { color: var(--muted); }
+.tour-hint[aria-current="true"] { outline: 2px solid var(--accent-text); outline-offset: -2px; }
+/* Abfahrt bei Stopps und Mehrtagestour: nur die Zeile, das Feld steht im Formular */
+.departure-line { margin: 0; }
+/* Fenster „Exportieren“: Format mit kleiner Erklärung unter dem Namen */
+#export-dialog .segmented button { min-height: 44px; }
+.export-formats button { display: flex; flex-direction: column; align-items: center; line-height: 1.2; }
+.export-formats button small { font-size: 0.75rem; font-weight: 500; color: var(--muted); }
+#export-dialog .segmented button:disabled { opacity: .45; cursor: not-allowed; }
 /* Fenster „Länge ändern“: Wert groß über dem Regler, darunter die Vorschau als Zweispalter */
 .stage-km-label { display: flex; justify-content: space-between; align-items: baseline; gap: 12px; font-weight: 600; }
 #stage-km-value { font-size: 1.5rem; font-weight: 700; font-variant-numeric: tabular-nums; }
@@ -471,7 +491,6 @@ button.row:disabled { cursor: default; opacity: 0.6; }
 .weather summary { cursor: pointer; padding: 2px 0; font-size: 0.75rem; font-weight: 600; color: var(--muted); }
 .weather-list { list-style: none; margin: 4px 0 6px; padding: 0; display: flex; flex-direction: column; gap: 3px; font-size: 0.75rem; }
 .weather-list .day { font-weight: 600; margin-top: 4px; }
-.stages-export { margin: 6px 0 0; font-size: 0.8125rem; }
 .stage-list .night { display: flex; flex-direction: column; gap: 4px; padding-top: 6px; border-top: 1px solid var(--border); }
 .stage-list .night select { width: 100%; }
 .stage-list .night .meta { color: var(--muted); font-size: 0.75rem; }

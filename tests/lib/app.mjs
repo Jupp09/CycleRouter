@@ -21,9 +21,9 @@ export const markerCount = kind => `(document.querySelectorAll('.${kind}-pin').l
 
 export const BONN = { center: [50.83, 7.02], zoom: 11 };
 
-/** Abfahrt nächsten Mittwoch um `time` – ein Werktag, damit Läden offen sind. */
+/** Abfahrt nächsten Mittwoch um `time` – ein Werktag, damit Läden offen sind (das einzige Abfahrtsfeld, im Formular). */
 export const departNextWednesday = (page, time = '10:00') => page.ev(`(() => {
-  const d = document.querySelector('#departure'), n = new Date();
+  const d = document.querySelector('#plan-departure'), n = new Date();
   n.setDate(n.getDate() + ((3 - n.getDay() + 7) % 7 || 7));
   const pad = x => String(x).padStart(2, '0');
   d.value = n.getFullYear() + '-' + pad(n.getMonth() + 1) + '-' + pad(n.getDate()) + 'T${time}';

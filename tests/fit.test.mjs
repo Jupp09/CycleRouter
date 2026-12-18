@@ -18,12 +18,17 @@ export default async function ({ app, page: newPage, check, step }) {
   check('BRouter liefert Abbiegehinweise (timode=1)', turns.n > 3 && turns.valid, JSON.stringify(turns));
 
   step('Export');
-  check('Knopf unter „GPX exportieren“, als leiser Link', await ev(`(() => { const b = document.querySelector('#btn-fit');
+  check('„Weitere Formate“ unter „GPX exportieren“, als leiser Link', await ev(`(() => { const b = document.querySelector('#btn-export');
     return !!b && b.classList.contains('link-btn') && !!(document.querySelector('#btn-gpx').compareDocumentPosition(b) & Node.DOCUMENT_POSITION_FOLLOWING); })()`));
   await ev(`window.__dl = []; window.__blobs = new Map();
     const create = URL.createObjectURL; URL.createObjectURL = b => { const u = create(b); window.__blobs.set(u, b); return u; };
     HTMLAnchorElement.prototype.click = function () { if (this.download) window.__dl.push({ name: this.download, blob: window.__blobs.get(this.href) }); };
-    document.querySelector('#route-name').value = 'Bonn nach Godesberg'; document.querySelector('#btn-fit').click(); true`);
+    document.querySelector('#route-name').value = 'Bonn nach Godesberg'; document.querySelector('#btn-export').click(); true`);
+  const dlg = await ev(`({ open: document.querySelector('#export-dialog').open, scope: !document.querySelector('#export-scope-field').hidden })`);
+  check('Fenster „Exportieren“, ohne Tagesauswahl bei einer eintägigen Route', dlg.open && !dlg.scope, JSON.stringify(dlg));
+  await ev(`document.querySelector('#export-format [data-value="fit"]').click(); true`);
+  check('Knopf nennt das Format', /^FIT (herunterladen|teilen)$/.test(await ev(`document.querySelector('#export-go').textContent`)));
+  await ev(`document.querySelector('#export-go').click(); true`);
   check('Datei heruntergeladen', await waitFor(`window.__dl.length === 1`, 5000) && await ev(`window.__dl[0].name`) === 'Bonn_nach_Godesberg.fit',
     await ev(`window.__dl[0]?.name`));
   const file = await ev(`window.__dl[0].blob.arrayBuffer().then(b => { const u = new Uint8Array(b), t = new TextDecoder('latin1').decode(u);
