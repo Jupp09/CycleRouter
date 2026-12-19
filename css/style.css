@@ -263,7 +263,7 @@ body:has(#results:not([hidden])) .tagline { display: none; }
 .day-check:has(> #daylight[hidden]):has(> #stages[hidden]) { display: none; }
 .daylight { display: grid; grid-template-columns: 1.25rem minmax(0, 1fr); column-gap: 6px; align-items: start; }
 .daylight::before { font-size: 0.875rem; line-height: 1.15; }
-.day-check:has(> .daylight.warn) {
+.day-check:has(> .daylight.warn:not([hidden])) {
   padding: 12px; border-radius: var(--radius); background: var(--warn-bg);
   border: 1px solid color-mix(in srgb, var(--warn-text) 40%, transparent);
 }

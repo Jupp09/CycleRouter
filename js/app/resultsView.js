@@ -179,9 +179,11 @@ function renderDaylight(r) {
     short.textContent = note.overnight ? `Über Nacht – Ankunft ${arrival}` : day ? 'Teil der Fahrt im Dunkeln' : 'Länger als der helle Tag';
   }
   el.hidden = !note;
+  // Auch ohne Hinweis zurücksetzen: Eine Warnung der Route an einem Stück bliebe sonst nach dem Aufteilen in Tage
+  // stehen, und .day-check:has(.warn) färbte die ganze Etappenliste
+  el.classList.toggle('warn', !!note?.warn);
   if (!note) return;
   el.textContent = note.text;
-  el.classList.toggle('warn', note.warn);
 }
 
 /**

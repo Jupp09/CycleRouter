@@ -75,6 +75,8 @@ async function stagesAndStays({ app, page: newPage, check, step, sleep }) {
   await ev(`document.querySelector('#btn-multiday').click(); true`);
   check('Etappen geplant', await waitFor(`!document.querySelector('#stages-body').hidden && document.querySelectorAll('#stage-list > li').length >= 3`, 180000),
     await text('#stages-summary'));
+  // Der Tageslicht-Hinweis der ganzen Route darf nach dem Aufteilen nicht als Warnung stehen bleiben (färbte sonst die Etappenliste)
+  check('Etappenliste nicht als Warnblock hinterlegt', await ev(`document.querySelector('#daylight').hidden && !document.querySelector('#daylight').classList.contains('warn')`));
   const pins = await ev(`document.querySelectorAll('.stay-pin').length`);
   check('Unterkunfts-Marker auf der Karte', pins >= 2, `${pins} Marker`);
   check('Knopf heißt jetzt „aufheben“', await text('#btn-multiday') === 'Mehrtagestour aufheben');
