@@ -9,7 +9,7 @@
  *
  * Positionen entlang der Route heißen wie überall `along` (m ab Start, vgl. route.cum).
  */
-import { approxDist, cumulativeAscent, estimateTime, formatNumber } from './utils.js';
+import { approxDist, computeStats, cumulativeAscent, estimateTime, formatNumber, indexAtDistance } from './utils.js';
 import { deriveTurns } from './routeGeometry.js';
 
 // ---------- Abbiegehinweise ----------
@@ -405,3 +405,56 @@ export function createNavigator(route, { bike = 'trekking', points = [] } = {}) 
     get state() { return state; },
   };
 }
+
+// ---------- Neu berechnen unterwegs ----------
+
+/** So weit hinter der Stelle, an der man zurück auf die Route käme, setzt die Neuberechnung an (m) */
+export const REJOIN_AHEAD = 250;
+
+/**
+ * Wohin eine Neuberechnung unterwegs führt: die Stelle `REJOIN_AHEAD` m hinter der, an der man zurück auf die Route
+ * käme (`rejoin.along` aus NavState), höchstens das Ziel. Etwas weiter vorne, damit der neue Weg nicht zurück
+ * zu einem Punkt führt, den man auf dem Umweg schon hinter sich gelassen hat.
+ * @param {{coords: Coord[], cum: number[], distance: number}} route
+ * @param {number} along
+ * @returns {{lat: number, lon: number, along: number}}
+ */
+export function rejoinTarget(route, along) {
+  const i = indexAtDistance(route, Math.min(route.distance, Math.max(0, along) + REJOIN_AHEAD));
+  return { lat: route.coords[i][0], lon: route.coords[i][1], along: route.cum[i] };
+}
+
+/**
+ * Route für die Navigation nach einer Neuberechnung unterwegs: der berechnete Weg vom Standort (`leg`) und dann
+ * der Rest der Route ab `join` (m, `rejoinTarget(…).along`). Die geplante Route bleibt, wie sie ist – Stopps,
+ * Unterkünfte und Tage hängen an ihr; das hier ist nur der Weg, den die Navigation jetzt führt.
+ * Hinweise: die des Wegs und die des Rests (Indizes verschoben), an der Nahtstelle die Abbiegung aus der Form
+ * (keiner der beiden Teile kennt sie). `points` (Stopps, Wasser …) werden auf die neue Strecke umgerechnet; die
+ * vor `join` fallen weg.
+ * @param {{coords: Coord[], cum: number[], distance: number, turns?: any[]}} route
+ * @param {{coords: Coord[], turns?: any[]}} leg
+ * @param {number} join
+ * @param {{along: number, kind: string, name: string}[]} [points]
+ * @returns {{route: any, points: {along: number, kind: string, name: string}[]}}
+ */
+export function rejoinRoute(route, leg, join, points = []) {
+  const j = indexAtDistance(route, join);
+  const n = leg.coords.length;
+  const coords = [...leg.coords, ...route.coords.slice(j)];
+  const stats = computeStats(coords);
+  const shape = { coords, ...stats };
+  const seam = stats.cum[n - 1];
+  const own = (route.turns ?? []).filter(t => t.i >= j && !t.derived).map(t => ({ ...t, i: t.i - j + n }));
+  const atSeam = deriveTurns(shape).filter(t => Math.abs(stats.cum[t.i] - seam) <= SEAM);
+  // Ein Hinweis aus den Teilen an derselben Stelle gewinnt gegen den aus der Form
+  const known = [...(leg.turns ?? []), ...own];
+  const turns = [...known, ...atSeam.filter(t => !known.some(k => Math.abs(stats.cum[k.i] - stats.cum[t.i]) <= SEAM))]
+    .sort((a, b) => a.i - b.i);
+  const shift = seam - route.cum[j];
+  return {
+    route: { ...shape, turns, waypoints: [], segments: [], detour: seam },
+    points: points.filter(p => p.along >= route.cum[j]).map(p => ({ ...p, along: p.along + shift })),
+  };
+}
+/** Abbiegung an der Nahtstelle: so nah (m) */
+const SEAM = 40;

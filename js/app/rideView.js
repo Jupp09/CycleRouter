@@ -11,20 +11,34 @@
  *   Dienst. Ohne solche Stimme oder mit ausgeschalteten Ansagen gehen sie an den Screenreader (announce()).
  * - Die Karte folgt der Position, bis man sie selbst verschiebt („Zentrieren“ holt das zurück).
  * - Ändert sich die Route (Stopps kommen dazu, neu berechnet), navigiert es auf der neuen weiter; ohne Route endet es.
+ * - Neben der Route (oder noch nicht auf ihr): „Neu berechnen“ fragt den Routing-Dienst nach einem Weg vom Standort
+ *   zu einer Stelle etwas weiter vorn auf der Route (`rejoinTarget`), nach 20 s neben der Route einmal von selbst.
+ *   Die Navigation führt dann über diesen Weg und den Rest der Route (`rejoinRoute`); die geplante Route samt
+ *   Stopps, Unterkünften und Tagen bleibt, wie sie ist. Dafür geht nur der Standort (wie jeder Routenpunkt) an
+ *   den Dienst.
  */
-import { createNavigator, distanceText } from '../navigation.js';
+import { createNavigator, distanceText, rejoinRoute, rejoinTarget } from '../navigation.js';
+import { route as routeVia } from '../routing/index.js';
 import { routeWaypoints } from '../gpx.js';
 import { formatClock, formatKm, storage } from '../utils.js';
 import { announce } from '../announce.js';
-import { state, on } from './state.js';
+import { state, on, provider, routeOpts } from './state.js';
 import { $, flashStatus } from './dom.js';
 import { map } from './mapView.js';
 import { setSheet, sheetCovered } from './sheetView.js';
 
 const supported = typeof navigator !== 'undefined' && 'geolocation' in navigator;
 
-/** Laufende Navigation: {route, nav, watch, wake, follow, last, done} oder null */
+/**
+ * Laufende Navigation oder null: `route` die geplante Route, `navRoute`/`points`/`nav` der Weg, den die Navigation
+ * gerade führt (nach „Neu berechnen“ mit dem Weg zurück), `rerouting` die laufende Neuberechnung (AbortController),
+ * `offSince`/`autoTried` für die Neuberechnung von selbst.
+ * @type {any}
+ */
 let session = null;
+
+/** So lange neben der Route, dann rechnet die Navigation einmal von selbst neu (ms) */
+const AUTO_REROUTE = 20000;
 
 // ---------- Knöpfe ----------
 
@@ -57,24 +71,38 @@ map.onUserMove(() => {
 on('route', r => {
   if (session && !r) stopRide();
   else if (session && r !== session.route && !session.done) {
-    // Neue Route (z. B. Stopps eingeplant): auf ihr weiter; die nächste Position ordnet sich neu ein
+    // Neue Route (z. B. Stopps eingeplant): auf ihr weiter; die nächste Position ordnet sich neu ein. Ein Weg
+    // zurück zur alten Route gilt nicht mehr.
     session.route = r;
-    session.nav = navigatorFor(r);
+    session.rerouting?.abort();
+    navigateOn(r, plannedPoints(r));
+    map.showDetour(null);
+    rerouteNote(null);
   }
   syncRideButtons();
 });
 
 // ---------- Ablauf ----------
 
-function navigatorFor(route) {
-  const points = routeWaypoints(route).map(p => ({ along: p.along, kind: p.kind, name: p.name }));
-  return createNavigator(route, { bike: state.bike, points });
+/** Hinweise entlang der geplanten Route (Stopps, Wasser, Unterkünfte …) für die Navigation */
+function plannedPoints(route) {
+  return routeWaypoints(route).map(p => ({ along: p.along, kind: p.kind, name: p.name }));
+}
+
+/** Die Navigation führt ab jetzt über `navRoute` (die geplante Route oder die mit dem Weg zurück) */
+function navigateOn(navRoute, points) {
+  session.navRoute = navRoute;
+  session.points = points;
+  session.nav = createNavigator(navRoute, { bike: state.bike, points });
 }
 
 /** Navigation starten (Knopf „Losfahren“) */
 export function startRide() {
   if (!supported || !state.route || session) return;
-  session = { route: state.route, nav: navigatorFor(state.route), watch: null, wake: null, follow: true, last: null, done: false };
+  session = { route: state.route, watch: null, wake: null, follow: true, last: null, done: false,
+    rerouting: null, offSince: null, autoTried: false };
+  navigateOn(state.route, plannedPoints(state.route));
+  rerouteNote(null);
   document.documentElement.classList.add('riding');
   const panel = $('#ride-panel');
   panel.hidden = false;
@@ -94,7 +122,10 @@ export function startRide() {
 export function stopRide() {
   if (!session) return;
   stopTracking();
+  session.rerouting?.abort();
   session = null;
+  map.showDetour(null);
+  $('#ride-reroute').hidden = true;
   document.documentElement.classList.remove('riding');
   $('#ride-panel').hidden = true;
   map.showPosition(null);
@@ -121,20 +152,86 @@ function covered() {
 function onPosition(pos) {
   if (!session || session.done) return;
   const c = pos.coords;
-  const fix = { lat: c.latitude, lon: c.longitude, accuracy: c.accuracy, time: pos.timestamp,
-    ...(Number.isFinite(c.speed) && { speed: c.speed }) };
+  apply({ lat: c.latitude, lon: c.longitude, accuracy: c.accuracy, time: pos.timestamp,
+    ...(Number.isFinite(c.speed) && { speed: c.speed }) });
+}
+
+/** Eine Position verarbeiten: Navigation, Karte, Tafel, Ansage */
+function apply(fix) {
   const s = session.nav.update(fix);
   session.last = fix;
-  map.showPosition(fix, { accuracy: c.accuracy, rejoin: s.status === 'offRoute' || s.status === 'start' ? s.rejoin : null });
-  render(s); // vor dem Mitführen: Die Höhe der Tafel bestimmt, wo die Position hinkommt
+  map.showPosition(fix, { accuracy: fix.accuracy, rejoin: s.status === 'offRoute' || s.status === 'start' ? s.rejoin : null });
+  render(s);
+  syncReroute(s, fix.time); // vor dem Mitführen: Die Höhe der Tafel bestimmt, wo die Position hinkommt
   if (session.follow) map.followPosition(fix, covered());
   if (s.announce) say(s.announce, { urgent: s.status === 'offRoute' || s.wrongWay });
   if (s.status === 'finished') {
     // Am Ziel: GPS und Bildschirmsperre frei geben, die Tafel bleibt bis „Schließen“
     session.done = true;
     stopTracking();
+    session.rerouting?.abort();
+    $('#ride-reroute').hidden = true;
     $('#ride-stop').textContent = 'Schließen';
   }
+}
+
+// ---------- Neu berechnen ----------
+
+/** „Neu berechnen“ zeigen, solange man neben der Route ist (oder noch nicht auf ihr); nach 20 s daneben von selbst */
+function syncReroute(s, time) {
+  $('#ride-reroute').hidden = !(s.status === 'offRoute' || s.status === 'start') || !s.rejoin;
+  if (s.status === 'onRoute') rerouteNote(null);
+  if (s.status !== 'offRoute') { session.offSince = null; session.autoTried = false; return; }
+  session.offSince ??= time;
+  if (!session.autoTried && !session.rerouting && time - session.offSince >= AUTO_REROUTE) {
+    session.autoTried = true; // einmal je Abstecher – danach nur noch auf Knopfdruck
+    reroute();
+  }
+}
+
+$('#ride-reroute').addEventListener('click', () => reroute());
+
+/** Weg vom Standort zurück auf die Route berechnen und die Navigation darauf führen */
+async function reroute() {
+  const s = session;
+  const rejoin = s?.nav.state?.rejoin;
+  if (!s || s.done || s.rerouting || !s.last || !rejoin) return;
+  const target = rejoinTarget(s.navRoute, rejoin.along);
+  const ctrl = new AbortController();
+  s.rerouting = ctrl;
+  busy(true);
+  rerouteNote('Berechne den Weg zurück zur Route …');
+  try {
+    const leg = await routeVia(provider(), [{ lat: s.last.lat, lon: s.last.lon }, { lat: target.lat, lon: target.lon }],
+      routeOpts(), ctrl.signal);
+    if (session !== s || ctrl.signal.aborted || s.done) return;
+    const next = rejoinRoute(s.navRoute, leg, target.along, s.points);
+    navigateOn(next.route, next.points);
+    map.showDetour(leg.coords);
+    rerouteNote(null);
+    apply(s.last); // gleich auf dem neuen Weg einordnen, nicht erst bei der nächsten Position
+    say('Route neu berechnet');
+  } catch (err) {
+    if (err?.name === 'AbortError' || session !== s) return;
+    const text = navigator.onLine === false ? 'Neu berechnen geht gerade nicht – keine Verbindung. Die gestrichelte Linie zeigt den Weg zur Route.'
+      : 'Neu berechnen hat nicht geklappt – bitte gleich noch einmal versuchen. Die gestrichelte Linie zeigt den Weg zur Route.';
+    rerouteNote(text);
+    announce(text);
+  } finally {
+    if (s.rerouting === ctrl) s.rerouting = null;
+    if (session === s) busy(false);
+  }
+}
+
+function busy(on) {
+  const b = $('#ride-reroute');
+  b.disabled = on;
+  b.textContent = on ? 'Berechne …' : 'Neu berechnen';
+}
+function rerouteNote(text) {
+  const p = $('#ride-reroute-note');
+  p.hidden = !text;
+  p.textContent = text || '';
 }
 
 function onPositionError(err) {

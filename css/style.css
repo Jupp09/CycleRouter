@@ -817,6 +817,7 @@ button, input, select, summary, .leaflet-container { touch-action: manipulation;
 .ride-then { color: var(--muted); font-weight: 600; }
 .ride-status { margin: 0; font-weight: 700; }
 .ride-status.warn { padding: 6px 10px; border-radius: 8px; background: var(--warn-bg); color: var(--warn-text); }
+.ride-reroute-note { margin: 0; }
 .ride-stats { display: flex; flex-wrap: wrap; gap: 4px 20px; margin: 0; font-variant-numeric: tabular-nums; }
 .ride-stats div { display: flex; gap: 6px; align-items: baseline; }
 .ride-stats div[hidden] { display: none; }
@@ -837,6 +838,7 @@ button, input, select, summary, .leaflet-container { touch-action: manipulation;
 .leaflet-interactive.position-dot, path.position-dot { fill: #1d4ed8; stroke: #fff; }
 path.position-accuracy { fill: #1d4ed8; fill-opacity: .12; stroke: #1d4ed8; stroke-opacity: .4; }
 path.position-rejoin { stroke: #1c1b22; }
+path.position-detour { stroke: #1d4ed8; stroke-opacity: .85; }
 /* Während der Fahrt verdecken Legende und Kartenstil-Auswahl oben sonst die Tafel */
 html.riding .leaflet-top { display: none; }
 
@@ -989,7 +991,7 @@ html.riding .leaflet-top { display: none; }
   .day-tabs button.has-warn::after { forced-color-adjust: none; background: CanvasText; }
   .chips button[aria-pressed="true"], #ride-speech[aria-pressed="true"] { outline: 2px solid Highlight; outline-offset: -1px; }
   .ride-panel { border: 2px solid CanvasText; }
-  path.position-dot, path.position-accuracy, path.position-rejoin { forced-color-adjust: none; }
+  path.position-dot, path.position-accuracy, path.position-rejoin, path.position-detour { forced-color-adjust: none; }
   .route-list li.current { outline-color: Highlight; }
   .bar > span, .elevation-chart rect { forced-color-adjust: none; }
   /* Marker (Start, Ziel, Stopps usw.) – auf der (ohnehin farbigen) Karte unverändert lassen */

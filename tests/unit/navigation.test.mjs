@@ -3,7 +3,7 @@
 import { test } from 'node:test';
 import assert from 'node:assert/strict';
 import { readFileSync } from 'node:fs';
-import { createNavigator, distanceSpeech, distanceText, turnText } from '../../js/navigation.js';
+import { createNavigator, distanceSpeech, distanceText, rejoinRoute, rejoinTarget, turnText } from '../../js/navigation.js';
 import { deriveTurns } from '../../js/routeGeometry.js';
 import { approxDist, computeStats, destination, indexAtDistance, seededRandom } from '../../js/utils.js';
 
@@ -209,4 +209,37 @@ test('Stopps und Wasser entlang der Route werden angekündigt', () => {
   assert.ok(said.some(s => /^Bäckerei: Kraus in (250|300) Metern$/.test(s)), said.join(' | '));
   assert.equal(states.at(-1).point.name, 'Trinkwasser');
   assert.ok(Math.abs(states.at(-1).point.distance - 100) < 20);
+});
+
+test('Neu berechnen unterwegs: Weg vom Standort, dann der Rest der Route', () => {
+  // Bei km 1,2 400 m neben der Route; der „berechnete“ Weg führt in einem Bogen zur Stelle 250 m weiter vorn
+  const off = destination(pointAt(AB, 1200), pointAt(AB, 1200).heading + 90, 400);
+  const target = rejoinTarget(AB, 1200);
+  assert.ok(Math.abs(target.along - 1450) < 60, `Ziel bei ${Math.round(target.along)} m`);
+  const mid = destination({ lat: (off.lat + target.lat) / 2, lon: (off.lon + target.lon) / 2 }, 0, 100);
+  /** @type {any} */
+  const leg = { coords: [[off.lat, off.lon, 60], [mid.lat, mid.lon, 60], [target.lat, target.lon, 60]], turns: [] };
+  const points = [{ along: 800, kind: 'water', name: 'Brunnen' }, { along: 3000, kind: 'stop', name: 'Bäcker' }];
+  const { route: r, points: p } = rejoinRoute(AB, leg, target.along, points);
+
+  const legLength = r.cum[2];
+  assert.ok(Math.abs(r.distance - (legLength + AB.distance - target.along)) < 1, 'Länge = Weg + Rest');
+  assert.deepEqual(r.coords.at(-1), AB.coords.at(-1), 'endet am Ziel');
+  assert.equal(r.detour, legLength);
+  assert.deepEqual(p.map(x => x.name), ['Bäcker'], 'Halt hinter dem Einstieg bleibt, der davor fällt weg');
+  assert.ok(Math.abs(p[0].along - (3000 - target.along + legLength)) < 1);
+  // Hinweise des Rests zeigen weiter auf dieselben Stellen
+  const after = AB.turns.filter(t => AB.cum[t.i] > target.along + 50);
+  for (const t of after) {
+    const moved = r.turns.find(u => u.cmd === t.cmd && r.coords[u.i] === AB.coords[t.i]);
+    assert.ok(moved, `Hinweis bei ${Math.round(AB.cum[t.i])} m übernommen`);
+  }
+
+  // Fahrt auf dem neuen Weg: gleich „auf der Route“, nie daneben, Ziel erreicht
+  const { states } = run(r, ride(r, [{ to: r.distance + 10 }], { noise: 5 }));
+  assert.ok(!states.some(s => s.status === 'offRoute'), 'nie neben der Route');
+  assert.equal(states.at(-1).status, 'finished');
+
+  // Kurz vor dem Ziel: nicht über das Ziel hinaus
+  assert.equal(rejoinTarget(AB, AB.distance - 100).along, AB.distance);
 });

@@ -87,8 +87,37 @@ export default async function ({ app, page: newPage, check, step }) {
   check('Zurück auf der Route', await waitFor(`document.querySelector('#ride-status').hidden && !document.querySelector('path.position-rejoin')`, 3000)
     && (await ev(`window.__said`)).includes('Zurück auf der Route'));
 
+  step('Neu berechnen');
+  const planned = await ev(`(async () => ${STATE}.route.distance)()`);
+  for (const p of await positions(page, [2000, 2000, 2010, 2010, 2020, 2020], 220)) {
+    await page.setGeolocation(p);
+    await sleep(1000);
+  }
+  check('Neben der Route: Knopf „Neu berechnen“', await waitFor(`!document.querySelector('#ride-reroute').hidden`, 3000));
+  await page.shot('ride-neben-der-route');
+  await ev(`document.querySelector('#ride-reroute').click(); true`);
+  check('Weg zurück berechnet, auf der Karte und angesagt', await waitFor(`!!document.querySelector('path.position-detour')
+    && window.__said.includes('Route neu berechnet')`, 60000), (await ev(`window.__said`)).slice(-3).join(' | '));
+  check('Auf dem neuen Weg: kein „Route verlassen“ mehr, Knopf weg', await waitFor(`!/Route verlassen/.test(document.querySelector('#ride-status').textContent)
+    && document.querySelector('#ride-reroute').hidden`, 5000), await ev(`document.querySelector('#ride-status').textContent`));
+  await page.shot('ride-neu-berechnet');
+  check('Geplante Route unverändert', await ev(`(async () => ${STATE}.route.distance)()`) === planned);
+  // Weiter auf der geplanten Route hinter dem Einstieg: Das ist der Rest des neuen Wegs
+  for (const p of await positions(page, [2400, 2420, 2440, 2460])) {
+    await page.setGeolocation(p);
+    await sleep(300);
+  }
+  check('Danach weiter auf der Route', await waitFor(`document.querySelector('#ride-status').hidden`, 3000),
+    await ev(`document.querySelector('#ride-status').textContent`));
+
   step('Karte mitführen');
-  const box = await ev(`(() => { const r = document.querySelector('#map').getBoundingClientRect(); return { x: r.x + r.width / 2, y: r.y + r.height * 0.45 }; })()`);
+  // Neben der Route greifen: Mit der Maus verschiebt Ziehen an der Linie die Route (map.js, startRouteDrag) statt der Karte
+  const box = await ev(`(() => { const r = document.querySelector('#map').getBoundingClientRect(), y = r.y + r.height * 0.45;
+    for (const f of [0.5, 0.35, 0.65, 0.25, 0.75, 0.15, 0.85]) {
+      const x = r.x + r.width * f, e = document.elementFromPoint(x, y);
+      if (e && !e.closest('.leaflet-interactive, .leaflet-marker-icon')) return { x, y };
+    }
+    return { x: r.x + r.width / 2, y }; })()`);
   await page.send('Input.dispatchMouseEvent', { type: 'mousePressed', x: box.x, y: box.y, button: 'left', clickCount: 1 });
   for (let k = 1; k <= 5; k++) await page.send('Input.dispatchMouseEvent', { type: 'mouseMoved', x: box.x + k * 30, y: box.y, button: 'left', buttons: 1 });
   await page.send('Input.dispatchMouseEvent', { type: 'mouseReleased', x: box.x + 150, y: box.y, button: 'left', clickCount: 1 });

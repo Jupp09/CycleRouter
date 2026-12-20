@@ -379,6 +379,8 @@ export function createMap(el, { onClick, onMarkerDrag, onRouteHover = () => {}, 
 
   // Eigene Position beim Navigieren (showPosition); Farben in style.css (.position-*)
   const positionLayer = L.layerGroup();
+  // Neu berechneter Weg zurück zur Route (showDetour) – unter der Position, über der Route
+  const detourLayer = L.layerGroup();
   const legend = createLegend();
 
   return {
@@ -527,6 +529,18 @@ export function createMap(el, { onClick, onMarkerDrag, onRouteHover = () => {}, 
           .addTo(positionLayer);
       }
       L.circleMarker(at, { radius: 9, weight: 3, fillOpacity: 1, interactive: false, className: 'position-dot' }).addTo(positionLayer);
+    },
+
+    /**
+     * Weg zurück zur Route nach „Neu berechnen“ unterwegs (rideView.js; null = weg): eine eigene Linie, denn die
+     * geplante Route bleibt, wie sie ist. Nicht interaktiv wie die Position.
+     */
+    showDetour(coords) {
+      detourLayer.clearLayers();
+      if (!coords) { detourLayer.remove(); return; }
+      detourLayer.addTo(map);
+      L.polyline(coords.map(c => [c[0], c[1]]), { interactive: false, className: 'position-detour', weight: 6, lineCap: 'round', lineJoin: 'round' })
+        .addTo(detourLayer);
     },
 
     /**
