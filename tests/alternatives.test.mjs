@@ -88,6 +88,18 @@ export default async function ({ app, page: newPage, check, step, sleep }) {
   check('Klick auf die Linie wählt sie, kein Zwischenstopp', now.variant === 2 && now.vias === 0, JSON.stringify(now));
   await ev(`document.querySelectorAll('#alternatives-list button')[1].click(); true`); await ready(); await sleep(300);
 
+  step('Ausblenden');
+  const calls = (await ev(NOW)).calls.length;
+  await ev(`document.querySelector('#btn-alternatives-hide').click(); true`); await sleep(300);
+  now = await ev(NOW);
+  check('Liste und Linien weg, Auswahl bleibt, Angebot wieder da', now.offer && now.lines === 0 && now.variant === 1 && now.mid
+    && await ev(`document.querySelector('#alternatives-box').hidden`), JSON.stringify(now));
+  check('Fokus auf „Andere Strecken zeigen“', await ev(`document.activeElement.id`) === 'btn-alternatives');
+  await page.shot('2-ausgeblendet');
+  await find(); await sleep(400);
+  now = await ev(NOW);
+  check('Wieder zeigen ohne neue Anfrage, gleiche Auswahl', !now.offer && now.lines === 2 && now.checked === 1 && now.focus === 1 && now.calls.length === calls, JSON.stringify(now));
+
   step('Zwischenstopp');
   const via = (lat, lon) => ev(`(async () => { (await import('/js/app/waypoints.js')).addVia({ lat: ${lat}, lon: ${lon} }, { label: 'Café' }); return true; })()`);
   await via(50.835, 7.078); await ready(); await sleep(400);
