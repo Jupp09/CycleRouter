@@ -347,6 +347,7 @@ export function generate() {
   const generator = state.mode === 'loop' ? generateLoop : generateOneWay;
   run(signal => generator({
     provider: provider(), start: state.start, distance: state.distanceKm * 1000, bearing, seed: state.seed,
+    anyDirection: state.direction === 'random',
     // Rundkurs nach Fahrzeit (Einstellung): Ziel ist die reine Fahrzeit statt der Länge
     duration: loopByTime() ? state.durationMin * 60 : null, bike: state.bike,
     opts: routeOpts(), signal,
