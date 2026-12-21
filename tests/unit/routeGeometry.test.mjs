@@ -2,7 +2,8 @@
 // (Route mit der Maus ziehen, waypoints.js).
 import { test } from 'node:test';
 import assert from 'node:assert/strict';
-import { legAt } from '../../js/routeGeometry.js';
+import { legAt, differingShare, insertWaypoints } from '../../js/routeGeometry.js';
+import { route, variantRoute } from '../../js/routing/index.js';
 import { computeStats } from '../../js/utils.js';
 
 /** @returns {any} */
@@ -51,4 +52,51 @@ test('legAt: Wegpunkt eines importierten Tracks über trackAt', () => {
   const { trackAt, ...plain } = anchor;
   r.waypoints = [r.waypoints[0], plain, r.waypoints[2]];
   assert.equal(legAt(r, at(coords[8])), 1);
+});
+
+test('differingShare: gleiche, teilweise andere und ganz andere Strecke', () => {
+  // Dicht gesetzte Punkte wie bei echten Routen (je Teilstück 50)
+  const line = (/** @type {any[]} */ ...pts) => {
+    /** @type {any} */
+    const coords = pts.slice(1).flatMap((p, i) => Array.from({ length: 50 }, (_, k) =>
+      [pts[i][0] + (p[0] - pts[i][0]) * k / 50, pts[i][1] + (p[1] - pts[i][1]) * k / 50])).concat([pts.at(-1)]);
+    return { coords, ...computeStats(coords) };
+  };
+  const straight = line([50, 7], [50, 7.1]);
+  assert.equal(differingShare(straight, line([50, 7], [50, 7.03], [50, 7.1])), 0); // andere Punkte, gleiche Linie
+  const half = differingShare(line([50, 7], [50, 7.05], [50.02, 7.075], [50, 7.1]), straight);
+  assert.ok(half > 0.5 && half < 0.75, String(half));
+  assert.equal(differingShare(line([51, 7], [51, 7.1]), straight), 1);
+});
+
+test('variantRoute: fester Weg mit den Hinweisen des Diensts, Stopp dazwischen behält ihn', async () => {
+  const coords = Array.from({ length: 61 }, (_, i) => [50, 7 + i * 0.001, 0]);
+  const calls = [];
+  const provider = {
+    id: 'attrappe', perLeg: true,
+    route: async ([a, b], opts) => {
+      calls.push(opts.variant ?? 0);
+      if (opts.variant) return { coords, segments: [{ from: 0, to: 60, surface: 'paved', waytype: 'road' }], turns: [{ i: 14, cmd: 2 }, { i: 50, cmd: 5 }], server: 'own' };
+      return { coords: [[a.lat, a.lon, 0], [b.lat, b.lon, 0]], segments: [] };
+    },
+  };
+  const a = { lat: 50, lon: 7 }, b = { lat: 50, lon: 7.06 }, opts = { bike: 'trekking', traffic: 'normal' };
+  const { signal } = new AbortController();
+  const r = await variantRoute(provider, a, b, opts, 1, signal);
+  assert.equal(r.variant, 1);
+  assert.equal(r.track, true);
+  assert.ok(!('trackAt' in a) && !('trackAt' in b), 'Start und Ziel bleiben unverändert');
+  assert.deepEqual(r.turns, [{ i: 14, cmd: 2 }, { i: 50, cmd: 5 }]);
+  await variantRoute(provider, a, b, opts, 1, signal);
+  assert.deepEqual(calls, [1], 'zweites Mal aus dem Speicher');
+  await variantRoute(provider, a, b, opts, 2, signal);
+  assert.deepEqual(calls, [1, 2], 'jede Nummer eigens');
+
+  calls.length = 0;
+  const stop = { lat: 50.001, lon: 7.03, stop: {} };
+  const routed = await route(provider, insertWaypoints(r, [{ along: r.cum[30], point: stop }]), opts, signal);
+  assert.deepEqual(calls, [0, 0], 'nur hin und zurück');
+  // Stützpunkte bei 28 und 42 (je 1 km); der erste läge auf der Abbiegung 14, also 15
+  assert.equal(routed.coords.length, 29 + 1 + 19, 'nur zwischen den zwei Stützpunkten um den Stopp ersetzt');
+  assert.deepEqual(routed.turns.map(t => t.cmd), [2, 5], 'Hinweise bleiben, auch die am ersten Kilometer');
 });

@@ -266,6 +266,15 @@
       <p class="hint" id="gpx-hint" hidden></p>
       <!-- Alle anderen Exporte (FIT-Kurs, einzelne Tage, Roadbook) in einem Fenster (exportView.js), leise unter der Hauptaktion -->
       <p class="export-more"><button type="button" class="link-btn inline" id="btn-export" title="FIT-Kurs für Radcomputer (Garmin, Wahoo …), Roadbook zum Drucken, einzelne Tage">Weitere Formate: FIT, Roadbook …</button></p>
+      <!-- Andere Strecken zum selben Ziel (alternativesView.js): erst auf Wunsch, jede kostet eine Anfrage -->
+      <div class="alternatives" id="alternatives" hidden>
+        <p class="export-more" id="alternatives-offer"><button type="button" class="link-btn inline" id="btn-alternatives" title="Bis zu zwei andere Wege zum selben Ziel berechnen und vergleichen">Andere Strecken zeigen</button></p>
+        <div id="alternatives-box" hidden>
+          <h2 class="label" id="h-alternatives">Strecken im Vergleich</h2>
+          <div class="alternative-list" id="alternatives-list" role="radiogroup" aria-labelledby="h-alternatives"></div>
+        </div>
+        <p class="hint" id="alternatives-hint" hidden></p>
+      </div>
       <!-- Hinweise zur Route: Symbole per CSS (.facts > li#… ::before), damit textContent sie nicht löscht -->
       <ul class="facts">
         <li class="hint" id="eurovelo-share" hidden></li>

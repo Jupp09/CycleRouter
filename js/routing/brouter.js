@@ -235,11 +235,11 @@ async function customProfile(endpoint, name, penalty, noFerries, signal, force =
 }
 
 /** Eine Anfrage → {ok, text, busy}. `busy`: ausgelastet bzw. nicht erreichbar (neuer Versuch sinnvoll). */
-async function requestOnce(endpoint, points, profile, signal, params = {}) {
+async function requestOnce(endpoint, points, profile, signal, params = {}, variant = 0) {
   const lonlats = points.map(p => `${p.lon.toFixed(6)},${p.lat.toFixed(6)}`).join('|');
   const extra = Object.entries(params).map(([k, v]) => `&profile:${k}=${encodeURIComponent(v)}`).join('');
   // timode=1: Abbiegehinweise (voicehints) für den FIT-Kurs (js/fit.js); kostet BRouter kaum etwas
-  const url = `${endpoint}?lonlats=${encodeURIComponent(lonlats)}&profile=${profile}${extra}&alternativeidx=0&format=geojson&timode=1`;
+  const url = `${endpoint}?lonlats=${encodeURIComponent(lonlats)}&profile=${profile}${extra}&alternativeidx=${variant}&format=geojson&timode=1`;
   let res;
   try {
     res = await fetch(url, { signal });
@@ -258,9 +258,9 @@ async function requestOnce(endpoint, points, profile, signal, params = {}) {
  * 5 s klappt es meist; erst danach gilt die Anfrage als gescheitert (und index.js weicht auf Valhalla aus).
  * `retries: false` (BRouter gerade als ausgelastet bekannt): nur ein Versuch.
  */
-async function request(endpoint, points, profile, signal, retries = true, params = {}) {
+async function request(endpoint, points, profile, signal, retries = true, params = {}, variant = 0) {
   for (let attempt = 0; ; attempt++) {
-    const r = await requestOnce(endpoint, points, profile, signal, params);
+    const r = await requestOnce(endpoint, points, profile, signal, params, variant);
     if (r.ok || !r.busy || !retries || attempt >= RETRY_DELAYS.length) return r;
     routingNotice(`BRouter ist ausgelastet – neuer Versuch in ${RETRY_DELAYS[attempt] / 1000} s …`);
     await sleep(RETRY_DELAYS[attempt], signal);
@@ -272,6 +272,8 @@ export const brouter = {
   name: 'BRouter',
   supportsTraffic: true,
   supportsEurovelo: true,
+  /** Kann andere Strecken zum selben Ziel liefern (`variant` 1, 2 …; variantRoute in index.js) */
+  supportsVariants: true,
   // index.js rechnet Teilstück für Teilstück und merkt sie sich (BRouter rechnet Wegpunkte ohnehin einzeln)
   perLeg: true,
 
@@ -279,7 +281,7 @@ export const brouter = {
    * points: [{lat, lon}, ...] → {coords: [[lat, lon, ele], ...], segments, server}.
    * Fehler tragen `busy: true`, wenn BRouter ausgelastet bzw. nicht erreichbar war.
    */
-  async route(points, { bike, traffic, eurovelo = 'off', avoidFerries = false, retries = true }, signal) {
+  async route(points, { bike, traffic, eurovelo = 'off', avoidFerries = false, retries = true, variant = 0 }, signal) {
     const base = PROFILES[bike][traffic] || PROFILES[bike].normal;
     const penalty = EUROVELO_PENALTY[eurovelo];
     const noFerries = avoidFerries && !FERRY_PARAM.has(base); // sonst als URL-Parameter (s. u.)
@@ -298,11 +300,11 @@ export const brouter = {
         }
       }
       const p = endpoint === OWN ? { ...params, ...ownSearch(base, points) } : params;
-      let r = await request(endpoint, points, profile, signal, retry, p);
+      let r = await request(endpoint, points, profile, signal, retry, p, variant);
       // Abgelaufenes hochgeladenes Profil → einmal neu hochladen
       if (!r.ok && !r.busy && profile !== base && /profile/i.test(r.text)) {
         profile = await customProfile(endpoint, base, penalty, noFerries, signal, true);
-        r = await request(endpoint, points, profile, signal, retry, p);
+        r = await request(endpoint, points, profile, signal, retry, p, variant);
       }
       return r;
     };

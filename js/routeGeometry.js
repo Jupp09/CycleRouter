@@ -140,13 +140,16 @@ function trackAnchors(r) {
   const located = locateOnRoute(r, r.waypoints);
   // Start und Ziel kennen ihre Stelle – bei einer Runde fände die Suche das Ziel sonst am Start
   const index = r.waypoints.map((p, k) => (p.trackAt?.coords === r.coords ? p.trackAt.i : indexAtDistance(r, located[k])));
+  // Kein Stützpunkt genau auf einer Abbiegung: trackLeg nimmt nur die Hinweise zwischen den Schnittstellen mit
+  const corners = new Set((r.turns ?? []).map(t => t.i));
   const out = [];
   r.waypoints.forEach((p, k) => {
     out.push(p);
     if (k === r.waypoints.length - 1) return;
     let last = index[k];
     for (let a = (Math.floor(r.cum[index[k]] / TRACK_ANCHOR_STEP) + 1) * TRACK_ANCHOR_STEP; a < r.cum[index[k + 1]]; a += TRACK_ANCHOR_STEP) {
-      const i = indexAtDistance(r, a);
+      let i = indexAtDistance(r, a);
+      while (corners.has(i)) i++;
       if (i <= last || i >= index[k + 1]) continue;
       last = i;
       out.push({ lat: r.coords[i][0], lon: r.coords[i][1], anchor: true, trackAt: { coords: r.coords, segments: r.segments, i } });
@@ -175,6 +178,36 @@ export function insertWaypoints(base, items) {
       .forEach(it => wps.push(it.point));
   });
   return wps;
+}
+
+/**
+ * Anteil (0 … 1) der Strecke `a`, der woanders verläuft als `b` (weiter als `tolerance` m weg) – für „andere
+ * Strecken“: Wie verschieden sind zwei Routen zum selben Ziel? Gemessen an höchstens 300 Stellen.
+ * @param {{coords: Coord[], cum: number[], distance: number}} a
+ * @param {{coords: Coord[]}} b
+ */
+export function differingShare(a, b, tolerance = 60) {
+  const n = Math.min(300, Math.max(10, Math.round(a.distance / 100)));
+  let off = 0;
+  for (let k = 0; k <= n; k++) {
+    const [lat, lon] = a.coords[indexAtDistance(a, a.distance * k / n)];
+    if (!near(b.coords, lat, lon, tolerance)) off++;
+  }
+  return off / (n + 1);
+}
+
+/** Kommt die Linie dem Ort auf `limit` m nahe? Abstand zu den Strecken zwischen den Punkten, eben gerechnet. */
+export function near(coords, lat, lon, limit) {
+  const my = 111320, mx = my * Math.cos(lat * Math.PI / 180);
+  let ax = (coords[0][1] - lon) * mx, ay = (coords[0][0] - lat) * my;
+  for (let i = 1; i < coords.length; i++) {
+    const bx = (coords[i][1] - lon) * mx, by = (coords[i][0] - lat) * my;
+    const dx = bx - ax, dy = by - ay;
+    const t = Math.min(1, Math.max(0, -(ax * dx + ay * dy) / (dx * dx + dy * dy || 1)));
+    if (Math.hypot(ax + t * dx, ay + t * dy) <= limit) return true;
+    ax = bx; ay = by;
+  }
+  return false;
 }
 
 // ---------- Abbiegehinweise aus der Form ----------

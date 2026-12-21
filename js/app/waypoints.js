@@ -13,7 +13,7 @@ import { announce } from '../announce.js';
 import { state, emit, provider, routeOpts, isLoop, activeVias, originRoute } from './state.js';
 import { $, ui, setStatus } from './dom.js';
 import { map, setMapHandlers, updateMarkers } from './mapView.js';
-import { run, calcAB, generate, clearRoute } from './pipeline.js';
+import { run, calcAB, abPoints, generate, clearRoute } from './pipeline.js';
 import { checkpoint } from './history.js';
 
 // ---------- Start und Ziel ----------
@@ -272,10 +272,12 @@ function rerouteThrough(wps, loop) {
   if (state.mode === 'ab' && !loop) {
     base[0] = state.start;
     base[base.length - 1] = state.end;
-    state.vias = base.slice(1, -1);
+    // Die unsichtbaren Stützpunkte einer anderen Strecke sind keine Zwischenstopps
+    state.vias = base.slice(1, -1).filter(p => !(state.track?.variant && p.anchor));
     renderVias();
   }
-  run(signal => route(provider(), base, routeOpts(), signal), { fit: false });
+  const points = state.mode === 'ab' && state.track?.variant ? abPoints() : base;
+  run(signal => route(provider(), points, routeOpts(), signal), { fit: false });
 }
 
 /**

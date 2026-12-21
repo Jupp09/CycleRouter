@@ -231,6 +231,9 @@ export function createMap(el, { onClick, onMarkerDrag, onRouteHover = () => {}, 
   // Tagesauswahl einer Mehrtagestour: blasse Überdeckung der anderen Tage, über der Route, unter den Markern.
   // Eigene Ebene, damit die Linie des gewählten Tags bleibt, wie sie ist (auch nach Untergrund eingefärbt).
   map.createPane('routeDim').style.zIndex = '410';
+  // Andere Strecken zum selben Ziel (setAlternatives) unter der Route (Leaflets overlayPane: 400)
+  map.createPane('alternatives').style.zIndex = '390';
+  const alternativeLayer = L.layerGroup().addTo(map);
   const dimLayer = L.layerGroup().addTo(map);
   const stayLayer = L.layerGroup().addTo(map);
   // Verpflegung, Trinkwasser und Suchtreffer liegen gemeinsam in poiLayer: Auf kleinen Zoomstufen fasst
@@ -454,6 +457,26 @@ export function createMap(el, { onClick, onMarkerDrag, onRouteHover = () => {}, 
       }
       flush();
       hit().addTo(routeLayer);
+    },
+
+    /**
+     * Andere Strecken zum selben Ziel: gestrichelt unter der Route (Asphalt ist auf ihr schon grau), ein Klick wählt
+     * sie (alternativesView.js).
+     * Nur für Maus und Finger – mit Tastatur und Screenreader geht dasselbe über die Liste im Ergebnis.
+     * @param {{coords: any[], title: string, onSelect: () => void}[] | null} list
+     */
+    setAlternatives(list) {
+      alternativeLayer.clearLayers();
+      for (const { coords, title, onSelect } of list || []) {
+        const latlngs = coords.map(c => [c[0], c[1]]);
+        const line = { pane: 'alternatives', interactive: false, lineCap: 'round', lineJoin: 'round' };
+        L.polyline(latlngs, { ...line, color: '#fff', weight: 9, opacity: 0.9 }).addTo(alternativeLayer);
+        L.polyline(latlngs, { ...line, color: '#111827', weight: 4, opacity: 1, dashArray: '6 9', className: 'alternative-line' }).addTo(alternativeLayer);
+        L.polyline(latlngs, { pane: 'alternatives', weight: 24, opacity: 0, className: 'alternative-hit' })
+          .bindTooltip(title, { sticky: true })
+          .on('click', e => { L.DomEvent.stopPropagation(e); onSelect(); })
+          .addTo(alternativeLayer);
+      }
     },
 
     /**
