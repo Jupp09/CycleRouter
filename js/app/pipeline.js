@@ -9,23 +9,24 @@
  * route.base – siehe CLAUDE.md). Eine neue Berechnung bricht die laufende ab; AbortError wird still
  * verschluckt.
  */
-import { route, onRoutingNotice } from '../routing/index.js';
+import { route, variantRoute, onRoutingNotice } from '../routing/index.js';
 import { generateLoop, generateOneWay } from '../generators.js';
 import { addStops, holidayContext, applyHolidays } from '../stops.js';
 import { warmRoute } from '../poiTiles.js';
 import { announce } from '../announce.js';
 import { isMultiDayCandidate, planStays, routeThroughStays } from '../stays.js';
 import { seededRandom, formatNumber } from '../utils.js';
-import { locateOnRoute, insertWaypoints } from '../routeGeometry.js';
+import { locateOnRoute, insertWaypoints, near } from '../routeGeometry.js';
 import { state, emit, provider, routeOpts, departureDate, activeVias, originRoute, activeTrack, loopByTime } from './state.js';
 import { setStatus } from './dom.js';
 import { map, relayout, drawRouteLine, updateMarkers } from './mapView.js';
-import { setPoint } from './waypoints.js';
+import { setPoint, setRoutePoints } from './waypoints.js';
 import { routeSummary } from './resultsView.js';
 import { checkpoint } from './history.js';
 import { sheetCovered, sheetAfterRoute } from './sheetView.js';
 
 let controller = null;
+let running = false; // läuft gerade eine Berechnung? (nicht nur: gab es schon eine)
 
 /**
  * Zeitmessung einer Berechnung je Schritt – erscheint in der Browser-Konsole, z. B.
@@ -69,8 +70,9 @@ function reportRoute(r, ms, error) {
   }).catch(() => {});
 }
 
-// Hinweise der Routing-Schicht (z. B. „BRouter ist ausgelastet – neuer Versuch in 2 s …“) während einer Berechnung zeigen
-onRoutingNotice(text => { if (controller && !controller.signal.aborted) setStatus(text, 'loading'); });
+// Hinweise der Routing-Schicht (z. B. „BRouter ist ausgelastet – neuer Versuch in 2 s …“) während einer Berechnung zeigen –
+// nicht bei Anfragen daneben (Navigation, andere Strecken): Dort räumte niemand die Statuszeile wieder auf
+onRoutingNotice(text => { if (running && !controller.signal.aborted) setStatus(text, 'loading'); });
 
 /** Laufende Berechnung (inkl. Unterkunfts- und Stoppsuche) abbrechen. */
 export function abortCalculation() {
@@ -124,6 +126,7 @@ export async function run(task, { loadingText = 'Route wird berechnet …', fit 
   controller?.abort();
   const ctrl = controller = new AbortController();
   const { signal } = ctrl;
+  running = true;
   state.staysLoading = false; // eine abgebrochene Unterkunftssuche darf den Knopf nicht gesperrt lassen
   setStatus(loadingText, 'loading');
   const watch = stopwatch();
@@ -152,6 +155,8 @@ export async function run(task, { loadingText = 'Route wird berechnet …', fit 
     if (!offline()) console.error(e); // ohne Netz erwartet
     if (!based && !offline()) reportRoute(null, performance.now() - t0, e);
     setStatus(offline() ? 'Ohne Netz lassen sich keine neuen Routen berechnen.' : e.message, 'error');
+  } finally {
+    if (controller === ctrl) running = false;
   }
 }
 
@@ -266,9 +271,62 @@ export function replanStops() {
 /** A→B: Route über Start, Zwischenstopps und Ziel (ohne Ziel nur die Marker aktualisieren). */
 export function calcAB() {
   if (!state.start || !state.end) { updateMarkers(); return; }
-  const track = activeTrack();
-  const points = track ? alongTrack(track) : [state.start, ...activeVias(), state.end];
+  const points = abPoints();
   run(signal => route(provider(), points, routeOpts(), signal));
+}
+
+/** So weit (m) darf ein Zwischenstopp neben einer gewählten anderen Strecke liegen, ohne dass sie verfällt */
+const VARIANT_REACH = 1000;
+
+/**
+ * Wegpunkte einer A→B-Berechnung: entlang des festen Wegs (GPX, andere Strecke), sonst Start, Zwischenstopps, Ziel.
+ * Eine andere Strecke gilt nur, solange die Zwischenstopps an ihr liegen (z. B. ein übernommenes Café). Wer weiter
+ * weg einen setzt, will woanders lang – ein Stich dorthin und zurück wäre falsch, also frei neu rechnen.
+ */
+export function abPoints() {
+  const track = activeTrack();
+  if (track?.variant && activeVias().some(v => !near(track.coords, v.lat, v.lon, VARIANT_REACH))) state.track = null;
+  if (activeTrack()) return alongTrack(track);
+  return [state.start, ...activeVias(), state.end].map(offTrack);
+}
+
+/**
+ * Wegpunkt ohne seine Stelle auf einem festen Weg (Kopie, falls er eine hat) – sonst lieferte route() wieder den Weg.
+ * @param {Waypoint} p
+ * @returns {Waypoint}
+ */
+export function offTrack(p) {
+  if (!p.trackAt) return p;
+  const { trackAt, ...rest } = p;
+  return rest;
+}
+
+/**
+ * Eine andere Strecke übernehmen (alternativesView.js) bzw. mit einer Route ohne `variant` zurück zum Vorschlag.
+ * Unterkünfte und Tageslängen gehörten zur vorigen Strecke; Stopps und Etappen werden auf der neuen geplant.
+ * @param {Route} r
+ */
+export function useVariant(r) {
+  Object.assign(state, { track: r.variant ? r : null, stayChoices: [], stageKm: [], day: 0 });
+  setRoutePoints(r.waypoints[0], r.waypoints.at(-1), state.vias);
+  run(async () => r, { fit: false });
+}
+
+/** Route aus einem Link mit einer anderen Strecke (linkView.js); gibt es sie nicht mehr, gilt der Vorschlag. */
+export function calcVariant(variant) {
+  run(async signal => {
+    try {
+      const r = await variantRoute(provider(), state.start, state.end, routeOpts(), variant, signal);
+      if (signal.aborted) return r;
+      state.track = r;
+      setRoutePoints(r.waypoints[0], r.waypoints.at(-1), state.vias);
+      if (!activeVias().length) return r;
+    } catch (e) {
+      if (e.name === 'AbortError') throw e;
+      console.info(`Andere Strecke aus dem Link: ${e.message} – rechne den Vorschlag`);
+    }
+    return route(provider(), abPoints(), routeOpts(), signal);
+  });
 }
 
 /**
@@ -303,5 +361,6 @@ export function generate() {
 /** Neu berechnen, nachdem sich Fahrrad, Verkehr, EuroVelo oder Dienst geändert haben. */
 export function recalc() {
   if (!state.route) return;
+  if (state.track?.variant) state.track = null; // andere Strecke der alten Einstellungen
   if (state.mode === 'ab') calcAB(); else generate();
 }

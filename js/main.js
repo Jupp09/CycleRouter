@@ -13,6 +13,7 @@
  *   alongView.js      „Entlang der Route finden“
  *   stagesView.js     Mehrtagestouren
  *   exportView.js     GPX teilen/herunterladen
+ *   alternativesView.js  andere Strecken zum selben Ziel (A→B)
  *   roadbookView.js   Roadbook drucken
  *   importView.js     GPX-Datei öffnen
  *   history.js        Rückgängig und Wiederholen
@@ -37,6 +38,7 @@ import './app/supplyView.js';
 import './app/alongView.js';
 import './app/stagesView.js';
 import './app/exportView.js';
+import './app/alternativesView.js';
 import './app/roadbookView.js';
 import './app/importView.js';
 import './app/history.js';

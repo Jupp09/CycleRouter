@@ -6,6 +6,8 @@
  *
  *   #v=1&m=ab&b=trekking&s=50.94000,6.95000,Köln&w=50.85000,7.00000,Bäckerei,1&z=50.73000,7.10000,Bonn&f=30
  *
+ * Eine gewählte andere Strecke steht als Nummer darin (`a=1`) und wird beim Öffnen neu geholt.
+ *
  * Bewusst nicht enthalten: die Abfahrtszeit (passt beim Empfänger selten), der Routing-Dienst (ORS braucht
  * einen eigenen Schlüssel) und die gewählten Unterkünfte (werden neu geplant). Importierte GPX-Strecken passen
  * nicht in eine Adresse; die teilt nur der Konto-Link (routesView.js).
@@ -17,11 +19,12 @@
 import { MODES, BIKES } from '../shared.js';
 import { clampInt } from '../utils.js';
 import { account } from '../account.js';
-import { state, on, defaultName, clampDuration } from './state.js';
+import { state, on, activeTrack, defaultName, clampDuration } from './state.js';
 import { $, ui, isMobile, setStatus, flashStatus } from './dom.js';
 import { applyRouteSettings, syncUi } from './controls.js';
 import { setRoutePoints } from './waypoints.js';
-import { calcAB, generate } from './pipeline.js';
+import { calcAB, calcVariant, generate } from './pipeline.js';
+import { MAX_VARIANTS } from '../routing/index.js';
 
 const VERSION = '1';
 const TRAFFIC = ['normal', 'low', 'verylow'];
@@ -33,8 +36,8 @@ const shortLabel = label => String(label || '').split(',')[0].trim().slice(0, 60
 const point = (p, food = false) => [p.lat.toFixed(5), p.lon.toFixed(5), shortLabel(p.label), food ? '1' : '']
   .join(',').replace(/,+$/, '');
 
-/** Route aus einer importierten GPX-Strecke (auch mit Stopps oder Unterkünften darauf)? */
-export const isTrackRoute = r => !!(r && (r.track || r.origin?.track || r.base?.track));
+/** Route aus einer importierten GPX-Strecke (auch mit Stopps oder Unterkünften darauf)? Andere Strecken zählen nicht. */
+export const isTrackRoute = r => [r, r?.origin, r?.base].some(x => x?.track && !x.variant);
 
 /** Link zur aktuellen Route oder null (keine Route, GPX-Strecke). */
 function encodeLink() {
@@ -49,6 +52,8 @@ function encodeLink() {
     if (!state.end) return null;
     for (const v of state.vias) if (v.lat != null) q.append('w', point(v, v.food));
     q.set('z', point(state.end));
+    const variant = activeTrack()?.variant;
+    if (variant) q.set('a', String(variant));
   } else {
     q.set('d', state.distanceKm);
     // Rundkurs nach Fahrzeit: Wunschzeit in Minuten (sonst erzeugte der Empfänger einen Rundkurs nach km)
@@ -113,7 +118,8 @@ export function openLinkFromUrl() {
     state.loadedName = q.get('n') || null;
     syncUi();
     setRoutePoints(start, end, vias);
-    if (mode === 'ab') calcAB(); else generate();
+    const variant = clampInt(q.get('a'), 0, MAX_VARIANTS, 0);
+    if (mode !== 'ab') generate(); else if (variant) calcVariant(variant); else calcAB();
   } catch {
     history.replaceState(null, '', location.pathname + location.search);
     setStatus('Dieser Link ist unvollständig – bitte Start und Ziel neu wählen.', 'error');

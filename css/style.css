@@ -279,6 +279,17 @@ body:has(#results:not([hidden])) .tagline { display: none; }
 #eurovelo-share::before { content: "🚲"; content: "🚲" / ""; }
 #routing-fallback::before { content: "⚠️"; content: "⚠️" / ""; }
 .export-more { margin: 6px 0 0; font-size: 0.875rem; }
+.alternative-list { display: flex; flex-direction: column; gap: 6px; }
+.alternative-list button {
+  display: flex; flex-direction: column; gap: 2px; min-height: 44px; padding: 8px 12px; text-align: left;
+  border: 1.5px solid var(--field-border); border-radius: var(--radius); background: var(--panel); font-weight: 400;
+}
+.alternative-list button[aria-checked="true"] { background: var(--accent-soft); border-color: var(--accent-text); }
+.alternative-list .name { font-weight: 700; }
+.alternative-list button[aria-checked="true"] .name::before { content: "✓ "; content: "✓ " / ""; }
+.alternative-list .numbers { font-size: 0.8125rem; }
+#alternatives-box { margin-top: 14px; scroll-margin-top: 12px; }
+#alternatives-hint { margin: 6px 0 0; }
 #routing-server::before { content: "🖥️"; content: "🖥️" / ""; }
 #ferry-share::before { content: "⛴️"; content: "⛴️" / ""; }
 #daylight::before { content: "☀️"; content: "☀️" / ""; }
@@ -322,6 +333,7 @@ details.more[open] summary { margin-bottom: 4px; }
 .legend i.dotted { background: radial-gradient(circle, var(--c) 0 2.5px, transparent 3px) 0 0 / 6px 6px; }
 .legend .km { color: var(--muted); }
 #climbs > .label { font-size: 0.75rem; font-weight: 600; color: var(--muted); }
+#h-alternatives { margin: 0 0 8px; font-size: 0.75rem; font-weight: 600; color: var(--muted); }
 .climb-list { list-style: none; margin: 4px 0 0; padding: 0; display: flex; flex-direction: column; gap: 4px; font-size: 0.8125rem; }
 .climb-list li { border-radius: 8px; background: var(--surface); }
 .climb-list li:hover { background: var(--accent-soft); }
@@ -841,6 +853,8 @@ path.position-rejoin { stroke: #1c1b22; }
 path.position-detour { stroke: #1d4ed8; stroke-opacity: .85; }
 /* Während der Fahrt verdecken Legende und Kartenstil-Auswahl oben sonst die Tafel */
 html.riding .leaflet-top { display: none; }
+/* … und ein Finger auf der Karte soll unterwegs nicht die Strecke wechseln */
+html.riding .leaflet-alternatives-pane { display: none; }
 
 /* ---------- Mobile ---------- */
 @media (max-width: 800px) {
@@ -983,7 +997,7 @@ html.riding .leaflet-top { display: none; }
    weil sie Information tragen. */
 @media (forced-colors: active) {
   /* Fläche statt Rahmen: Der Rahmen ist schon der Tastaturfokus */
-  .segmented button[aria-checked="true"], .tabs button[aria-checked="true"] {
+  .segmented button[aria-checked="true"], .tabs button[aria-checked="true"], .alternative-list button[aria-checked="true"] {
     forced-color-adjust: none; background: Highlight; color: HighlightText;
   }
   .segmented button:focus-visible, .tabs button:focus-visible { outline-color: CanvasText; outline-offset: 1px; }
