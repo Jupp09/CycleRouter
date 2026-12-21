@@ -288,8 +288,9 @@ body:has(#results:not([hidden])) .tagline { display: none; }
 .alternative-list .name { font-weight: 700; }
 .alternative-list button[aria-checked="true"] .name::before { content: "✓ "; content: "✓ " / ""; }
 .alternative-list .numbers { font-size: 0.8125rem; }
-#alternatives-box { margin-top: 14px; scroll-margin-top: 12px; }
-#alternatives-offer { scroll-margin-top: 12px; }
+/* Platz für den Griff des Handy-Blatts, der oben über dem Inhalt klebt */
+#alternatives-box, #alternatives-offer { scroll-margin-top: 52px; }
+#alternatives-box { margin-top: 14px; }
 #alternatives-hint { margin: 6px 0 0; }
 #routing-server::before { content: "🖥️"; content: "🖥️" / ""; }
 #ferry-share::before { content: "⛴️"; content: "⛴️" / ""; }
