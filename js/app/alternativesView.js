@@ -3,6 +3,8 @@
  * vergleichen (Länge, Höhenmeter, Fahrzeit, wie viel anders verläuft) und einen übernehmen – in der Liste im
  * Ergebnis oder mit einem Klick auf die gestrichelte Linie in der Karte.
  *
+ * - „Auswahl behalten, andere ausblenden“ nimmt Liste und Linien weg; die gewählte Strecke bleibt. Gemerkt bleiben sie
+ *   trotzdem: Wieder zeigen braucht dann keine Anfrage.
  * - Nur auf Knopfdruck: Jede Strecke ist eine eigene Anfrage, und BRouter rechnet dafür die Standardstrecke mit.
  * - Nur ohne Zwischenstopps: Mit ihnen gäbe es je Teilstück andere Wege, und wer sie setzt, formt die Route selbst.
  * - Eine übernommene Strecke ist ein fester Weg (`variantRoute`), auf dem Stopps und Unterkünfte geplant werden.
@@ -26,6 +28,10 @@ const MIN_DIFFERENCE = 0.05;
 
 /** @type {{r: Route, name: string, share: number}[] | null} gefundene Strecken, die erste ist der Vorschlag */
 let found = null;
+/** Gefundene Strecken ausgeblendet? */
+let hidden = false;
+/** Fehlten welche, weil BRouter ausgelastet war? Dann sucht „zeigen“ noch einmal. */
+let incomplete = false;
 /** @type {{ctrl: AbortController, base: Route} | null} laufende Suche */
 let search = null;
 
@@ -35,7 +41,7 @@ const possible = r => !!r && state.mode === 'ab' && !!provider().supportsVariant
 on('route', () => {
   const base = originRoute();
   if (search && search.base !== base) { search.ctrl.abort(); search = null; }
-  if (found && !found.some(f => f.r === base)) found = null;
+  if (found && !found.some(f => f.r === base)) { found = null; hidden = false; }
   if (!search) hint(null);
   render();
 });
@@ -44,10 +50,11 @@ function render() {
   const base = originRoute();
   $('#alternatives').hidden = !possible(state.route);
   const button = $('#btn-alternatives');
-  $('#alternatives-offer').hidden = !!found;
+  const shown = found && !hidden;
+  $('#alternatives-offer').hidden = !!shown;
   button.disabled = !!search;
   button.textContent = search ? 'Suche andere Strecken …' : 'Andere Strecken zeigen';
-  $('#alternatives-box').hidden = !found;
+  $('#alternatives-box').hidden = !shown;
   const list = $('#alternatives-list');
   // Knöpfe behalten, wenn nur die Auswahl wechselt: Der Fokus (Pfeiltasten) bliebe sonst nicht darin
   if (list.childElementCount !== (found?.length ?? 0) || list.dataset.for !== key()) {
@@ -59,7 +66,7 @@ function render() {
     b.setAttribute('aria-checked', String(f.r === base));
     b.tabIndex = f.r === base ? 0 : -1;
   });
-  map.setAlternatives(possible(state.route) && found
+  map.setAlternatives(possible(state.route) && shown
     ? found.filter(f => f.r !== base).map(f => ({ coords: f.r.coords, title: `${f.name}: ${numbers(f.r)}`, onSelect: () => choose(f) }))
     : null);
 }
@@ -82,7 +89,24 @@ function choose(f) {
   useVariant(f.r);
 }
 
-$('#btn-alternatives').addEventListener('click', find);
+$('#btn-alternatives').addEventListener('click', () => {
+  if (!found || incomplete) { find(); return; }
+  hidden = false;
+  render();
+  reveal();
+});
+
+$('#btn-alternatives-hide').addEventListener('click', () => {
+  hidden = true;
+  hint(null);
+  render();
+  // Fokus nicht im Verschwundenen lassen; am Handy öffnete er das Blatt ganz, die Stufe soll aber bleiben
+  const sheet = sheetState();
+  $('#btn-alternatives').focus({ preventScroll: true });
+  if (sheet) setSheet(sheet);
+  $('#alternatives-offer').scrollIntoView({ block: 'nearest' }); // die Liste darüber ist weg, der Inhalt rutscht hoch
+  announce('Andere Strecken ausgeblendet');
+});
 
 /** Andere Strecken holen. Die angezeigte bleibt dasselbe Objekt, der Rest wird geholt (oder kommt aus dem Speicher). */
 async function find() {
@@ -110,7 +134,7 @@ async function find() {
     kept.push({ r, share: kept.length ? differingShare(r, kept[0].r) : 0,
       name: r.variant ? `Andere Strecke ${kept.filter(k => k.r.variant).length + 1}` : 'Vorschlag' });
   }
-  const busy = failed.some(e => e.busy);
+  const busy = incomplete = failed.some(e => e.busy);
   if (kept.length < 2) {
     hint(navigator.onLine === false ? 'Ohne Netz lassen sich keine anderen Strecken berechnen.'
       : busy ? 'Andere Strecken ließen sich gerade nicht berechnen – BRouter ist ausgelastet. Bitte später noch einmal.'
@@ -119,14 +143,20 @@ async function find() {
     return;
   }
   found = kept;
+  hidden = false;
   render();
   const n = kept.length - 1;
   announce(`${n} andere ${n === 1 ? 'Strecke' : 'Strecken'} gefunden`);
   if (busy) hint('Nicht alle ließen sich berechnen – BRouter ist ausgelastet.');
+  reveal();
+}
+
+/** Liste und alle Strecken auf der Karte ins Bild holen. */
+function reveal() {
   $('#alternatives-list [aria-checked="true"]').focus({ preventScroll: true });
   if (sheetState()) setSheet('half'); // Handy: Karte und Liste zugleich sehen – nach dem Fokus, der das Blatt ganz öffnet
   $('#alternatives-box').scrollIntoView({ block: sheetState() ? 'start' : 'nearest' });
-  requestAnimationFrame(() => map.fitRoute(kept.flatMap(k => k.r.coords), { bottom: sheetCovered() }));
+  requestAnimationFrame(() => map.fitRoute(found.flatMap(f => f.r.coords), { bottom: sheetCovered() }));
 }
 
 function hint(text, speak = false) {
