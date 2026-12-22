@@ -7,6 +7,21 @@
 import { approxDist, sampleRoute, indexAtDistance } from './utils.js';
 
 /**
+ * Position (m) des nächsten Routenpunkts. Bewusst über die ganze Route statt locateOnRoute: Das nimmt den ersten
+ * Durchgang, bei Hin-und-zurück-Strecken also oft die falsche Richtung.
+ * @param {{coords: Coord[], cum: number[]}} r
+ * @param {{lat: number, lon: number}} p
+ */
+export function nearestAlong(r, p) {
+  let best = Infinity, idx = 0;
+  for (let j = 0; j < r.coords.length; j++) {
+    const d = approxDist(p.lat, p.lon, r.coords[j][0], r.coords[j][1]);
+    if (d < best) { best = d; idx = j; }
+  }
+  return r.cum[idx];
+}
+
+/**
  * Teilstück der Route an einer Stelle (z. B. wo die Linie mit der Maus gepackt wurde): Index k des Wegpunkts davor,
  * die Stelle liegt also zwischen `waypoints[k]` und `waypoints[k + 1]`. Die Stelle ist der nächste Routenpunkt
  * über die ganze Route – nicht locateOnRoute, das nur den ersten Durchgang fände. Wegpunkte eines importierten
@@ -15,12 +30,7 @@ import { approxDist, sampleRoute, indexAtDistance } from './utils.js';
  * @param {{lat: number, lon: number}} p
  */
 export function legAt(r, p) {
-  let best = Infinity, idx = 0;
-  for (let j = 0; j < r.coords.length; j++) {
-    const d = approxDist(p.lat, p.lon, r.coords[j][0], r.coords[j][1]);
-    if (d < best) { best = d; idx = j; }
-  }
-  const along = r.cum[idx];
+  const along = nearestAlong(r, p);
   const located = locateOnRoute(r, r.waypoints);
   let k = 0;
   for (let i = 1; i < r.waypoints.length - 1; i++) {
@@ -217,11 +227,13 @@ const CORNER_SPAN = 15;
 /** Ab dieser Richtungsänderung (Grad) wird aus der Form ein Hinweis; flachere Kurven folgen der Straße */
 const CORNER_MIN = 55;
 
-const bearing = (a, b) => {
+/** Richtung von a nach b ([lat, lon], Grad ab Nord) */
+export const bearing = (a, b) => {
   const dy = b[0] - a[0], dx = (b[1] - a[1]) * Math.cos((a[0] + b[0]) * Math.PI / 360);
   return Math.atan2(dx, dy) * 180 / Math.PI;
 };
-const norm = d => ((d + 540) % 360) - 180;
+/** Winkel auf −180 … 180 */
+export const normAngle = d => ((d + 540) % 360) - 180;
 
 /**
  * Abbiegehinweise aus der Form der Route, für Wege ohne eigene (importiertes GPX) → [{i, cmd, exit, angle,
@@ -243,7 +255,7 @@ export function deriveTurns(route) {
   const found = [];
   for (let i = 1; i < coords.length - 1; i++) {
     if (cum[i] < CORNER_SPAN || cum[i] > route.distance - CORNER_SPAN) continue;
-    const angle = norm(bearing(coords[i], at(cum[i] + CORNER_SPAN)) - bearing(at(cum[i] - CORNER_SPAN), coords[i]));
+    const angle = normAngle(bearing(coords[i], at(cum[i] + CORNER_SPAN)) - bearing(at(cum[i] - CORNER_SPAN), coords[i]));
     if (Math.abs(angle) < CORNER_MIN) continue;
     const last = found[found.length - 1];
     if (last && cum[i] - cum[last.i] < 2 * CORNER_SPAN) {

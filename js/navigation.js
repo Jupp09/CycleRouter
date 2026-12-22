@@ -10,7 +10,7 @@
  * Positionen entlang der Route heißen wie überall `along` (m ab Start, vgl. route.cum).
  */
 import { approxDist, computeStats, cumulativeAscent, estimateTime, formatNumber, indexAtDistance } from './utils.js';
-import { deriveTurns } from './routeGeometry.js';
+import { deriveTurns, bearing, normAngle } from './routeGeometry.js';
 
 // ---------- Abbiegehinweise ----------
 
@@ -35,13 +35,6 @@ export function turnText(t) {
   const entry = TURNS[t.cmd];
   return entry ? { sign: entry[0], text: entry[1] } : null;
 }
-
-/** Richtung von a nach b ([lat, lon], Grad ab Nord) und Winkel auf −180 … 180 */
-const bearing = (a, b) => {
-  const dy = b[0] - a[0], dx = (b[1] - a[1]) * Math.cos((a[0] + b[0]) * Math.PI / 360);
-  return Math.atan2(dx, dy) * 180 / Math.PI;
-};
-const norm = d => ((d + 540) % 360) - 180;
 
 // ---------- Entfernungen als Text ----------
 
@@ -217,7 +210,7 @@ export function createNavigator(route, { bike = 'trekking', points = [] } = {}) 
     return segBearing[i];
   };
   /** Läuft Abschnitt i gegen die Fahrtrichtung? */
-  const against = (i, heading) => heading != null && directionOf(i) != null && Math.abs(norm(directionOf(i) - heading)) > OPPOSITE;
+  const against = (i, heading) => heading != null && directionOf(i) != null && Math.abs(normAngle(directionOf(i) - heading)) > OPPOSITE;
   let moving = 0, planned = 0; // bisher gefahrene Zeit und dafür geschätzte Zeit (s): Tempo-Faktor für die Ankunft
   let pace = null; // {along, time}: Beginn des laufenden Messabschnitts für den Tempo-Faktor
   const announced = new Set();
