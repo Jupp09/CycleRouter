@@ -70,7 +70,7 @@ export default async function ({ app, page: newPage, check, step, sleep }) {
   check('Tageslicht direkt unter den Kacheln, mit Symbol', layout.dayCheck && /☀/.test(layout.icon), layout.icon);
   check('Erklärtexte eingeklappt', layout.more >= 2 && layout.closed, String(layout.more));
   check('Block „Route weiterverwenden“: Name, Link und Roadbook gleich breit nebeneinander, „Route löschen“ darunter',
-    layout.order.join(',') === 'h-route-actions,route-name,btn-share-link,btn-roadbook,btn-clear' && layout.pair && layout.clearBelow,
+    layout.order.join(',') === 'h-route-actions,route-name,btn-share-link,btn-roadbook,btn-ride,btn-clear' && layout.pair && layout.clearBelow,
     `${layout.order.join(',')} – nebeneinander ${layout.pair}, Löschen darunter ${layout.clearBelow}`);
   check('Ohne Konto kein „Route speichern“', !layout.saveShown);
   // Eingaben eingeklappt, Zusammenfassung mit „Ändern“; Stopps an einer Stelle
