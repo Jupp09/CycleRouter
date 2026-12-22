@@ -11,7 +11,7 @@
  *   weatherView.js    Wetter und Wind entlang der Route
  *   supplyView.js     Verpflegungsstopps, Regionen, Feiertage
  *   alongView.js      „Entlang der Route finden“
- *   stagesView.js     Mehrtagestouren
+ *   stagesView.js     Mehrtagestouren (dazu stageDialog.js, nightView.js, staySettings.js)
  *   exportView.js     GPX teilen/herunterladen
  *   alternativesView.js  andere Strecken zum selben Ziel (A→B)
  *   roadbookView.js   Roadbook drucken
