@@ -1,35 +1,27 @@
 /**
  * Mehrtagestouren – nur auf Knopfdruck: Ist die Route deutlich länger als die Tagesetappe, bietet
- * „Als Mehrtagestour planen“ die Aufteilung an. Dann werden je Nacht Unterkünfte vorgeschlagen (Auswahl
- * per Liste) und die Route durch die gewählten geführt. Dazu die Einstellungen im Zahnrad-Dialog
- * (km pro Tag, Budget, Unterkunftsarten, Übernachtung am Ziel). Die Länge eines Tages lässt sich in einem
- * eigenen Fenster mit Schieberegler einstellen (Fahrzeit, Höhenmeter, Ankunft und Tageslicht laufen mit; die
- * Tage danach teilen sich den Rest, stageTargets in stays.js). Jeder Tag lässt sich einzeln als GPX ausgeben
- * und zeigt, ob er bei Tageslicht zu schaffen ist.
+ * „Als Mehrtagestour planen“ die Aufteilung an. Dann werden je Nacht Unterkünfte vorgeschlagen (nightView.js)
+ * und die Route durch die gewählten geführt. Hier: Knopf, Tagesauswahl, Hinweise zur Tour und die Tagesliste;
+ * jeder Tag zeigt, ob er bei Tageslicht zu schaffen ist, und lässt sich einzeln exportieren.
+ * Die Länge eines Tages stellt ein eigenes Fenster ein (stageDialog.js), die Vorgaben stehen im
+ * Zahnrad-Dialog (staySettings.js).
  */
-import {
-  STAY_TYPES, STAY_GROUPS, isMultiDayCandidate, priceLabel, priceLink, websiteOf,
-  AVAILABILITY_LABEL, lastConfirmed, stageTargets, MIN_LAST_DAY, shelterFacts, SHELTER_NOTE,
-} from '../stays.js';
+import { STAY_TYPES, isMultiDayCandidate, priceLabel, lastConfirmed, stageTargets } from '../stays.js';
 import { stageStats, dayTimes } from '../timeline.js';
 import { daylightNote } from '../sun.js';
-import {
-  storage, indexAtDistance, cumulativeAscent, estimateTime, formatKm, formatM, formatDuration, formatDayDate,
-  formatClock, formatWeekday, osmNoteUrl, clampInt,
-} from '../utils.js';
+import { indexAtDistance, formatKm, formatM, formatDuration, formatDayDate } from '../utils.js';
 import { state, on, emit, departureDate, originRoute } from './state.js';
-import { $, $$, el, span, textLines, externalLink, linkButton, flashStatus, osmLinks, popupBox } from './dom.js';
+import { $, $$, el, span, linkButton } from './dom.js';
 import { map, drawDayFocus } from './mapView.js';
 import { replanStops } from './pipeline.js';
 import { openExport } from './exportView.js';
 import { setSheet, sheetCovered } from './sheetView.js';
-import { checkpoint } from './history.js';
 import { syncRideButtons } from './rideView.js';
+import { openStageDialog } from './stageDialog.js';
+import { renderNight, stayMarkers } from './nightView.js';
 
 on('route', renderStages);
 on('stages', renderStages);
-
-const FIT_LABEL = { ok: 'im Budget', maybe: 'evtl. im Budget', over: 'über Budget' };
 
 // ---------- Etappen und Nächte ----------
 
@@ -189,14 +181,6 @@ on('day', () => {
   if (coords?.length) map.fitRoute(coords, { bottom: sheetCovered() });
 });
 
-/** Marker der gewählten Unterkünfte für die Karte. */
-function stayMarkers(plan) {
-  return plan.nights.filter(n => n.chosen).map(n => ({
-    id: n.chosen.poi.id, lat: n.chosen.poi.lat, lon: n.chosen.poi.lon, icon: STAY_TYPES[n.chosen.poi.type].icon, popup: stayPopup(n),
-    title: `${n.end ? 'Übernachtung am Ziel' : `Nacht ${n.index + 1}`}: ${n.chosen.poi.name || STAY_TYPES[n.chosen.poi.type].label}`,
-  }));
-}
-
 /**
  * Knopf „Als Mehrtagestour planen“ / „… aufheben“ samt Fehlerzeile. Wird die Mehrtagestour angeboten, ist sie die
  * Hauptaktion; „GPX exportieren“ (`gpx`) tritt dann zurück.
@@ -315,219 +299,6 @@ function stayLine(night) {
   return `${t.icon} ${c.poi.name || t.label} · ${priceLabel(c.price)}${night.end ? ' · am Ziel' : ''}`;
 }
 
-// ---------- Fenster „Länge ändern“ ----------
-
-/** Bereich des Schiebereglers (km): kürzester Tag; längster Tag – höchstens die Reststrecke minus den letzten Tag. */
-const MIN_DAY_KM = 10;
-const MAX_DAY_KM = 300;
-
-/** Offenes Fenster: Tag, Längen der Tage bis dahin (km), Start des Tages (m) und Abfahrt – null, wenn zu. */
-let dialogDay = null;
-
-/**
- * Fenster für die Länge von Tag `i` (nicht der letzte – der ist immer der Rest). Alle Werte beziehen sich auf die
- * Route ohne Übernachtungen (zwischen den Unterkünften entlang der Route), denn darauf bezieht sich die Anpassung
- * in planStays; die echte Etappe weicht um den Weg zur Unterkunft ab, deshalb steht überall „ca.“.
- */
-function openStageDialog(plan, i) {
-  const origin = originRoute();
-  const along = k => (k < 0 ? 0 : plan.nights[k].chosen?.along ?? plan.nights[k].target);
-  const bases = Array.from({ length: i + 1 }, (_, k) => Math.round((along(k) - along(k - 1)) / 1000));
-  const from = along(i - 1);
-  // Abfahrt an Tag i wie in timeline(): Kalendertag weiterzählen, gleiche Uhrzeit (nicht + 24 h)
-  const start = departureDate();
-  const depart = new Date(start.getFullYear(), start.getMonth(), start.getDate() + i, start.getHours(), start.getMinutes(), start.getSeconds());
-  dialogDay = { i, bases, from, origin, depart, fixed: !!plan.fixed[i], asc: cumulativeAscent(origin.coords) };
-
-  $('#stage-dialog-title').textContent = `Tag ${i + 1} · ${formatDayDate(depart)}`;
-  const range = $('#stage-km');
-  range.min = String(MIN_DAY_KM);
-  range.max = String(Math.max(MIN_DAY_KM, Math.min(MAX_DAY_KM, Math.floor((origin.distance - from - MIN_LAST_DAY) / 1000))));
-  range.value = String(bases[i]);
-  $('#stage-release').hidden = !plan.fixed[i];
-  updateStagePreview();
-  const dlg = $('#stage-dialog');
-  dlg.returnValue = '';
-  dlg.showModal();
-  range.focus();
-}
-
-/** Länge, Fahrzeit, Höhenmeter, Ankunft und Tageslicht für den eingestellten Wert – läuft beim Ziehen mit. */
-function updateStagePreview() {
-  const d = dialogDay;
-  if (!d) return;
-  const range = $('#stage-km');
-  const km = Number(range.value);
-  const to = Math.min(d.origin.distance, d.from + km * 1000);
-  const i0 = indexAtDistance(d.origin, d.from), i1 = indexAtDistance(d.origin, to);
-  const ascent = Math.max(0, Math.round((d.asc[i1] || 0) - (d.asc[i0] || 0)));
-  const time = estimateTime(to - d.from, ascent, state.bike);
-  const end = new Date(d.depart.getTime() + time * 1000);
-  const sameDay = end.toDateString() === d.depart.toDateString();
-  $('#stage-km-value').textContent = `${km} km`;
-  $('#stage-time').textContent = `ca. ${formatDuration(time)}`;
-  $('#stage-ascent').textContent = `${formatM(ascent)} ↑`;
-  $('#stage-arrival').textContent = `ca. ${sameDay ? '' : `${formatWeekday(end)} `}${formatClock(end)}`;
-  range.setAttribute('aria-valuetext', `${km} km, Fahrzeit ca. ${formatDuration(time)}`);
-  // Tageslicht wie in der Tagesliste: Sonnenaufgang am Start des Tages, Sonnenuntergang am eingestellten Ziel
-  const light = daylightNote({ start: d.depart, end }, d.origin.coords[i0], d.origin.coords[i1]);
-  const note = $('#stage-daylight');
-  note.hidden = !light;
-  note.textContent = light?.text ?? '';
-  note.classList.toggle('warn', !!light?.warn);
-}
-
-$('#stage-km').addEventListener('input', updateStagePreview);
-$('#stage-dialog').addEventListener('close', () => {
-  const d = dialogDay;
-  dialogDay = null;
-  if (!d) return;
-  const action = $('#stage-dialog').returnValue;
-  const km = Number($('#stage-km').value);
-  // Unverändert übernommen: nichts tun (ein freier Tag soll dadurch nicht „fest“ werden)
-  if (action === 'ok' && km !== d.bases[d.i]) setDayLength(d.i, km, d.bases);
-  else if (action === 'release') setDayLength(d.i, null, d.bases);
-});
-
-/**
- * Länge von Tag `i` festlegen (km) oder freigeben (null) und neu planen. Beim Festlegen werden die Tage davor
- * auf ihrer jetzigen Länge (`bases`, km) festgehalten: Sonst teilten sich auch die früheren Tage die Strecke
- * neu, und schon gewählte Unterkünfte davor fielen weg. Die Unterkünfte ab dieser Nacht werden neu gewählt –
- * sonst hielten die alten die übrigen Tage auf ihrer bisherigen Länge fest.
- */
-function setDayLength(i, km, bases) {
-  checkpoint(km == null ? `Länge von Tag ${i + 1} freigegeben` : `Tag ${i + 1} auf ${km} km geändert`);
-  const next = [...state.stageKm];
-  if (km != null) for (let k = 0; k < i; k++) next[k] ??= bases[k];
-  next[i] = km;
-  while (next.length && next.at(-1) == null) next.pop();
-  state.stageKm = next;
-  state.stayChoices.length = Math.min(state.stayChoices.length, i);
-  // Sofort sperren (kein Doppelklick auf alte Werte); während der Suche zeigt renderStages den Ladezustand
-  for (const b of $$('#stage-list .length-edit')) b.disabled = true;
-  replanStops();
-}
-
-/**
- * Eine Nacht: Auswahlliste der Unterkünfte, darunter Art, Preis und Umweg (Budget, Saison und veraltete Angaben
- * stehen als Badges am Tag, dayWarnings), „Preis prüfen“ und „Auf der Karte“. Seltenes (Webseite, Fehler melden,
- * Ausblenden) im Menü „⋯“, damit nicht unter jedem Tag fünf Links stehen.
- */
-function renderNight(night) {
-  const box = document.createElement('div');
-  box.className = 'night';
-  const label = document.createElement('span');
-  label.className = 'meta';
-  label.textContent = night.end ? 'Übernachtung am Ziel' : `Übernachtung nach Tag ${night.index + 1}`;
-  box.append(label);
-  if (!night.options.length) {
-    const none = document.createElement('span');
-    none.className = 'meta over';
-    none.textContent = 'Keine passende Unterkunft bis 3 km neben der Route – km pro Tag oder Unterkunftsarten anpassen.';
-    box.append(none);
-    return box;
-  }
-  const select = document.createElement('select');
-  select.ariaLabel = label.textContent;
-  for (const o of night.options) {
-    const opt = document.createElement('option');
-    opt.value = o.poi.id;
-    opt.textContent = optionLabel(o);
-    opt.selected = o === night.chosen;
-    select.append(opt);
-  }
-  select.addEventListener('change', () => {
-    state.stayChoices[night.index] = select.value;
-    replanStops(); // Route durch die neue Unterkunft führen, Stopps neu planen
-  });
-
-  const c = night.chosen;
-  const meta = document.createElement('span');
-  meta.className = 'meta';
-  meta.textContent = `${STAY_TYPES[c.poi.type].label} · ${priceLabel(c.price)} · ${formatKm(c.offset)} neben der Route`
-    + (c.open === 'open' ? ` · ${AVAILABILITY_LABEL.open}` : '')
-    + (c.poi.type === 'shelter' && shelterFacts(c.poi) ? ` · ${shelterFacts(c.poi)}` : '');
-
-  const links = document.createElement('div');
-  links.className = 'links';
-  links.append(...bookingLinks(night), linkButton('Auf der Karte', () => map.openStay(c.poi.id)), moreMenu(night));
-  box.append(select, meta, links);
-  return box;
-}
-
-/** Menü „⋯“ einer Nacht: Webseite, Fehler melden (Hinweis in OpenStreetMap), Ausblenden. */
-function moreMenu(night) {
-  const { poi } = night.chosen;
-  const menu = el('details', 'more-menu');
-  const summary = el('summary', '', '⋯');
-  summary.setAttribute('aria-label', 'Weitere Aktionen zur Unterkunft');
-  summary.title = 'Weitere Aktionen';
-  const list = el('div', 'more-menu-list');
-  const web = websiteLink(poi);
-  if (web) list.append(web);
-  list.append(externalLink('Fehler melden', osmNoteUrl(poi)),
-    linkButton('Ausblenden', () => hideStay(night), 'Diese Unterkunft nicht mehr vorschlagen (z. B. existiert nicht oder bietet keine Übernachtung)'));
-  menu.append(summary, list);
-  // Schließen, wenn der Fokus das Menü verlässt (wie ein Ausklappmenü)
-  menu.addEventListener('focusout', e => { if (!menu.contains(/** @type {Node} */ (e.relatedTarget))) menu.open = false; });
-  return menu;
-}
-
-/** Link „Webseite“ einer Unterkunft (nur http/https; Shelter haben ihre Seite schon als „Infos & Buchung“) oder null. */
-function websiteLink(poi) {
-  const web = poi.type !== 'shelter' && websiteOf(poi);
-  return web && /^https?:[/][/]/i.test(web) ? externalLink('Webseite', web) : null;
-}
-
-/** Eintrag der Auswahlliste, z. B. „🏨 Hotel Post 3★ · ca. 70–110 € · 0,8 km“. */
-function optionLabel(o) {
-  const t = STAY_TYPES[o.poi.type];
-  const name = o.poi.name || t.label;
-  return `${t.icon} ${name}${o.poi.tags.stars ? ` ${o.poi.tags.stars}★` : ''}${o.poi.count > 1 ? ` (${o.poi.count})` : ''} · ${priceLabel(o.price)} · ${(o.offset / 1000).toFixed(1)} km`
-    + `${o.fit === 'over' ? ' · über Budget' : ''}${o.open === 'season' ? ' · Saison prüfen' : ''}${o.stale ? ' · evtl. veraltet' : ''}`;
-}
-
-function stayPopup(night) {
-  const { poi, price, fit, offset } = night.chosen;
-  const box = popupBox(`${STAY_TYPES[poi.type].icon} ${poi.name || STAY_TYPES[poi.type].label}`);
-  box.append(...textLines([
-    `${night.end ? 'Übernachtung am Ziel' : `Nacht ${night.index + 1}`} · ${formatDayDate(night.date)}`,
-    `${STAY_TYPES[poi.type].label}${poi.tags.stars ? ` · ${poi.tags.stars}★` : ''} · ${(offset / 1000).toFixed(1)} km neben der Route`,
-    `${priceLabel(price)} – ${FIT_LABEL[fit]}`,
-    // Bei Unterkünften meist die Rezeptionszeiten – nur zeigen; fehlende sind keinen Hinweis wert
-    ...(poi.tags.opening_hours ? [`Öffnungszeiten: ${poi.tags.opening_hours}`] : []),
-    ...(poi.type === 'shelter' ? [shelterFacts(poi), SHELTER_NOTE].filter(Boolean) : []),
-  ]), osmLinks(poi, popupLinks(night))); // Preis/Webseite + In OSM ansehen, Bearbeiten, Fehler melden
-  return box;
-}
-
-/** „Preis prüfen“ (bei Sheltern „Infos & Buchung“) der gewählten Unterkunft → [Link]. */
-function bookingLinks(night) {
-  const { poi } = night.chosen;
-  // Shelter: eine Seite für Infos und Buchung (oft udinaturen.dk), ohne Preissuche; ohne Seite und Namen kein Link
-  if (poi.type === 'shelter') {
-    const page = priceLink(poi, night);
-    return page ? [externalLink('Infos & Buchung', page)] : [];
-  }
-  return [externalLink('Preis prüfen', priceLink(poi, night))];
-}
-
-/** Links im Karten-Popup einer Unterkunft: Preis prüfen und Webseite. */
-function popupLinks(night) {
-  const web = websiteLink(night.chosen.poi);
-  return [...bookingLinks(night), ...(web ? [web] : [])];
-}
-
-/** Unterkunft nie wieder vorschlagen (z. B. existiert nicht, keine Übernachtung möglich) – wird mit dem Konto abgeglichen. */
-function hideStay(night) {
-  const { poi } = night.chosen;
-  state.hiddenStays = [...new Set([...state.hiddenStays, poi.id])];
-  storage.set('hiddenStays', state.hiddenStays);
-  delete state.stayChoices[night.index]; // nächstbeste Unterkunft für diese Nacht wählen
-  flashStatus(`„${poi.name || STAY_TYPES[poi.type].label}“ wird nicht mehr vorgeschlagen.`);
-  replanStops();
-}
-
 /**
  * Handy: die Hauptaktionen unten am Blatt (#sheet-actions) – GPX und, solange angeboten, die Mehrtagestour, dann
  * als Hauptaktion. Sie lösen die Knöpfe im Ergebnis aus; Beschriftung von dort („GPX teilen“ je nach Gerät).
@@ -554,40 +325,3 @@ $('#btn-multiday').addEventListener('click', () => {
   renderStages(); // sofortige Rückmeldung am Knopf
   replanStops();
 });
-
-
-// ---------- Einstellungen (Zahnrad-Dialog) ----------
-
-$('#stay-types').replaceChildren(...Object.entries(STAY_GROUPS).map(([key, g]) => {
-  const label = document.createElement('label');
-  label.className = 'check';
-  label.innerHTML = `<input type="checkbox" value="${key}"> `; // key: feste Schlüssel aus STAY_GROUPS
-  label.append(g.label);
-  return label;
-}));
-
-/** Dialogfelder aus dem Zustand füllen. */
-export function renderStaySettings() {
-  $('#stage-max').value = state.stays.maxKm;
-  $('#night-budget').value = state.stays.budget;
-  $('#end-stay').checked = state.stays.endStay;
-  for (const cb of $$('#stay-types input')) cb.checked = state.stays.groups.includes(cb.value);
-}
-
-/** Werte aus dem Dialog übernehmen und speichern → true, wenn sich etwas geändert hat. */
-export function saveStaySettings() {
-  const next = {
-    maxKm: clampInt($('#stage-max').value, 30, 300, state.stays.maxKm),
-    budget: clampInt($('#night-budget').value, 10, 500, state.stays.budget),
-    groups: $$('#stay-types input:checked').map(cb => cb.value),
-    endStay: $('#end-stay').checked,
-  };
-  if (!next.groups.length) next.groups = state.stays.groups; // mindestens eine Art
-  const changed = JSON.stringify(next) !== JSON.stringify(state.stays);
-  state.stays = next;
-  storage.set('stageMaxKm', next.maxKm);
-  storage.set('nightBudget', next.budget);
-  storage.set('stayTypes', next.groups);
-  storage.set('endStay', next.endStay);
-  return changed;
-}

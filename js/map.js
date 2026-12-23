@@ -1,6 +1,8 @@
 import { storage } from './utils.js';
 import { CATEGORIES } from './surfaces.js';
-import { groupNear } from './cluster.js';
+import { named, motion, reduceMotion } from './mapUtil.js';
+import { createPois } from './mapPois.js';
+import { createRouteDrag } from './mapRouteDrag.js';
 
 const L = window.L;
 
@@ -56,28 +58,7 @@ const manualIcon = text => L.divIcon({
 });
 const escapeHtml = s => String(s).replace(/[&<>"']/g, c => ({ '&': '&amp;', '<': '&lt;', '>': '&gt;', '"': '&quot;', "'": '&#39;' }[c]));
 
-/**
- * Marker sind per Tastatur fokussierbar (Leaflet) – ohne Namen liest ein Screenreader nur „Schaltfläche“.
- * Leaflet setzt bei divIcon nur `title`; der zugängliche Name kommt zusätzlich als aria-label.
- */
-function named(marker, name) {
-  if (!name) return marker;
-  // Bei jedem Hinzufügen: Leaflet baut das Element neu, wenn ein Marker die Karte verlässt und wiederkommt
-  // (z. B. beim Zusammenfassen naher Marker, refreshPois)
-  marker.on('add', () => marker.getElement()?.setAttribute('aria-label', name));
-  return marker;
-}
 const DASH = { dashed: '8 12', dotted: '0 11' };
-/** Ab dieser Zoomstufe zeigt die Karte jeden Ort einzeln (refreshPois). */
-const CLUSTER_UNTIL = 13;
-/** Marker, die sich näher kommen (px, Mitte zu Mitte), werden zusammengefasst – sie überdeckten sich sonst. */
-const CLUSTER_PX = 34;
-const plural = (n, one, many) => `${n} ${n === 1 ? one : many}`;
-/** „2 Verpflegungsstopps, 1 Trinkwasserstelle“ – für Namen und Tooltip eines zusammengefassten Markers. */
-function clusterParts({ stop, water, search }) {
-  return [stop && plural(stop, 'Verpflegungsstopp', 'Verpflegungsstopps'), water && plural(water, 'Trinkwasserstelle', 'Trinkwasserstellen'),
-    search && plural(search, 'Suchtreffer', 'Suchtreffer')].filter(Boolean).join(', ');
-}
 const KIND_NAME = { start: 'Start', end: 'Ziel', via: 'Wegpunkt', manual: 'Zwischenstopp' };
 /** Zusatz im Tooltip (nicht im aria-label: per Tastatur lässt sich ein Marker nicht ziehen). */
 const DRAG_HINT = { start: 'ziehen zum Verschieben', end: 'ziehen zum Verschieben', via: 'ziehen, um die Route zu ändern', manual: 'ziehen zum Verschieben' };
@@ -112,38 +93,6 @@ function createLegend() {
     },
   });
   return new Legend({ position: 'topleft' });
-}
-
-/**
- * „Bewegung reduzieren“ im System: Kartensprünge (Route einpassen, zu einem Ort springen) ohne
- * Flug-Animation. Bei jedem Aufruf neu abgefragt, damit eine Änderung der Systemeinstellung sofort gilt.
- */
-const reduceMotion = window.matchMedia('(prefers-reduced-motion: reduce)');
-const motion = () => ({ animate: !reduceMotion.matches });
-
-/**
- * Orte mit Popup (Verpflegung, Wasser, Unterkunft, Suchtreffer): Aussehen je Art. `size` ist die Trefferfläche
- * in px, `hit` die vergrößerte Trefferfläche (.marker-hit), `lift` hebt das Popup über den Punkt, `z` stapelt
- * die Arten (Unterkünfte über Stopps über Suchtreffern über Wasser).
- */
-const POI_KINDS = {
-  stop: { pin: 'stop-pin', size: 28, lift: 14, z: 500 },
-  water: { pin: 'water-pin', size: 32, lift: 11, z: 300, hit: true, icon: '💧' },
-  stay: { pin: 'stay-pin', size: 30, lift: 15, z: 700 },
-  search: { pin: 'search-pin', size: 24, lift: 12, z: 400 },
-};
-
-/** Marker eines Ortes: {lat, lon, icon?, warn?, title?, popup: HTMLElement} */
-function poiMarker(kind, p) {
-  const { pin, size, lift, z, hit, icon: fixed } = POI_KINDS[kind];
-  return named(L.marker([p.lat, p.lon], {
-    icon: L.divIcon({
-      className: hit ? 'marker-hit' : '', iconSize: [size, size], iconAnchor: [size / 2, size / 2], popupAnchor: [0, -lift],
-      html: `<div class="${pin}${p.warn ? ' warn' : ''}">${fixed ?? p.icon}</div>`,
-    }),
-    zIndexOffset: z,
-    title: p.title || '',
-  }), p.title).bindPopup(p.popup);
 }
 
 /** Leaflet-Steuerelemente mit deutschen Texten; Kartenstil und Ausschnitt werden gemerkt. */
@@ -220,10 +169,8 @@ export function createMap(el, { onClick, onMarkerDrag, onRouteHover = () => {}, 
   el.setAttribute('aria-label', 'Karte');
   el.setAttribute('aria-describedby', 'map-help');
   addControls(map);
-  // Nach dem Ziehen der Routenlinie meldet der Browser noch einen Klick (Maus ging über der Linie runter und
-  // woanders hoch, also auf der Karte) – der darf keinen weiteren Zwischenstopp setzen
-  let swallowClick = false;
-  map.on('click', e => { if (!swallowClick) onClick({ lat: e.latlng.lat, lon: e.latlng.lng }); });
+  const drag = createRouteDrag(map, el, { color: ROUTE_COLOR, onRouteHover, onRouteDragStart, onRouteDrag });
+  map.on('click', e => { if (!drag.swallowsClick()) onClick({ lat: e.latlng.lat, lon: e.latlng.lng }); });
   keyboardPopups(map, el);
 
   const markerLayer = L.layerGroup().addTo(map);
@@ -235,150 +182,10 @@ export function createMap(el, { onClick, onMarkerDrag, onRouteHover = () => {}, 
   map.createPane('alternatives').style.zIndex = '390';
   const alternativeLayer = L.layerGroup().addTo(map);
   const dimLayer = L.layerGroup().addTo(map);
-  const stayLayer = L.layerGroup().addTo(map);
-  // Verpflegung, Trinkwasser und Suchtreffer liegen gemeinsam in poiLayer: Auf kleinen Zoomstufen fasst
-  // refreshPois nahe Marker zu einem zusammen (sie überdeckten sich sonst, v. a. in Städten). Start, Ziel und
-  // Zwischenstopps bleiben immer einzeln – sie werden gezogen; Unterkünfte sind wenige und liegen weit auseinander.
-  const poiLayer = L.layerGroup().addTo(map);
-  /** Marker je Art: id → Marker */
-  const markersOf = { stop: new Map(), water: new Map(), search: new Map(), stay: new Map() };
-  const poiSources = { stop: markersOf.stop, water: markersOf.water, search: markersOf.search };
-
-  /** Orte einer Art ersetzen; Unterkünfte liegen in stayLayer (nie zusammengefasst), die übrigen in poiLayer. */
-  function setPois(kind, items) {
-    const markers = markersOf[kind];
-    const layer = kind === 'stay' ? stayLayer : poiLayer;
-    for (const m of markers.values()) layer.removeLayer(m);
-    markers.clear();
-    for (const p of items) {
-      const marker = poiMarker(kind, p);
-      markers.set(p.id, marker);
-      if (kind === 'stay') marker.addTo(stayLayer);
-    }
-    if (kind !== 'stay') refreshPois();
-  }
-
-  /** Zu einem Ort springen und sein Popup öffnen – auch wenn er gerade in einem zusammengefassten Marker steckt. */
-  function openPoi(kind, id, zoom) {
-    const m = markersOf[kind].get(id);
-    if (!m) return;
-    map.setView(m.getLatLng(), Math.max(map.getZoom(), zoom), motion());
-    if (kind !== 'stay') reveal(m);
-    m.openPopup();
-  }
-
-  function refreshPois() {
-    const zoom = map.getZoom();
-    const items = Object.entries(poiSources).flatMap(([kind, markers]) => [...markers.values()].map(m => ({ kind, m })));
-    // Ab CLUSTER_UNTIL alles einzeln; ein Marker mit offenem Popup immer, sonst schlösse das Zusammenfassen sein Popup
-    const groups = groupNear(items, it => map.project(it.m.getLatLng(), zoom), zoom < CLUSTER_UNTIL ? CLUSTER_PX : 0,
-      it => it.m.isPopupOpen());
-    // Einzelne Marker nur hinzufügen bzw. entfernen, wenn sich etwas ändert – ein Marker, der schon da ist,
-    // behält so seinen Fokus und sein Popup
-    const single = new Set(groups.filter(g => g.length === 1).map(g => g[0].m));
-    for (const layer of poiLayer.getLayers()) if (!single.has(layer)) poiLayer.removeLayer(layer);
-    for (const m of single) if (!poiLayer.hasLayer(m)) poiLayer.addLayer(m);
-    for (const g of groups) if (g.length > 1) clusterMarker(g).addTo(poiLayer);
-  }
-
-  /** Zusammengefasster Marker: Anzahl, je Art gezählt (data-*); Klick bzw. Enter zoomt auf die Orte. */
-  function clusterMarker(group) {
-    const counts = { stop: 0, water: 0, search: 0 };
-    for (const it of group) counts[it.kind]++;
-    const bounds = L.latLngBounds(group.map(it => it.m.getLatLng()));
-    const name = `${group.length} Orte zusammengefasst: ${clusterParts(counts)} – zum Vergrößern antippen`;
-    const marker = named(L.marker(bounds.getCenter(), {
-      icon: L.divIcon({
-        className: 'marker-hit', iconSize: [36, 36], iconAnchor: [18, 18],
-        html: `<div class="cluster-pin" data-stop="${counts.stop}" data-water="${counts.water}" data-search="${counts.search}">${group.length}</div>`,
-      }),
-      zIndexOffset: 600,
-      title: name,
-    }), name);
-    const zoomIn = () => {
-      // Per Tastatur: Nach dem Zoomen gibt es diesen Marker nicht mehr – der Fokus geht an die Karte statt verloren
-      if (marker.getElement() === document.activeElement) map.once('zoomend', () => el.focus({ preventScroll: true }));
-      map.fitBounds(bounds, { padding: [60, 60], maxZoom: CLUSTER_UNTIL + 1, ...motion() });
-    };
-    marker.on('click', zoomIn);
-    // Enter: Leaflet macht aus Enter nur bei Markern mit Popup einen Klick (bindPopup hört auf keypress) –
-    // dieser Marker hat keins
-    marker.on('keypress', e => { if (e.originalEvent.key === 'Enter') zoomIn(); });
-    return marker;
-  }
-
-  /** Marker sichtbar machen, auch wenn er gerade in einem zusammengefassten steckt (Popup aus einer Liste öffnen). */
-  function reveal(m) {
-    if (!poiLayer.hasLayer(m)) poiLayer.addLayer(m);
-  }
-
-  map.on('zoomend', refreshPois);
+  const pois = createPois(map, el);
   // Nicht interaktiv: Er sitzt genau unter dem Mauszeiger und würde der Routenlinie sonst die Maus wegnehmen
   // Weiß gefüllt: In Routenfarbe ginge er auf der Linie unter, auf der er sitzt
   const hoverMarker = L.circleMarker([0, 0], { radius: 8, color: '#111827', weight: 3, fillColor: '#fff', fillOpacity: 1, interactive: false });
-
-  // Routenlinie mit der Maus ziehen (wie bei brouter-web): Wo man loslässt, entsteht ein Zwischenstopp. Nur Maus
-  // und Stift – mit dem Finger verschiebt die Linie weiter die Karte, sonst ließe sich auf dem Handy über einer
-  // langen Route kaum noch schieben. Alternativen ohne Ziehen (WCAG 2.5.7): Kartenklick, „+ Zwischenstopp“.
-  let routeDragging = false;
-  function startRouteDrag(e) {
-    const ev = e.originalEvent;
-    if (ev.button !== 0 || ev.pointerType === 'touch' || ev.sourceCapabilities?.firesTouchEvents) return;
-    const grab = { lat: e.latlng.lat, lon: e.latlng.lng };
-    // Nachbarn des neuen Zwischenstopps für die Vorschau; null = hier lässt sich nichts einfügen
-    const ends = onRouteDragStart(grab);
-    if (!ends) return;
-    ev.preventDefault(); // keine Textauswahl beim Ziehen
-    // Läuft vor Leaflets eigenem mousedown-Handler (Map horcht früher am Container) – die Karte bleibt still
-    map.dragging.disable();
-    const x0 = ev.clientX, y0 = ev.clientY;
-    const preview = L.polyline([], { interactive: false, color: ROUTE_COLOR, weight: 4, opacity: 0.9, dashArray: '8 8' });
-    const ghost = L.circleMarker([0, 0], { radius: 8, color: '#111827', weight: 3, fillColor: '#fff', fillOpacity: 1, interactive: false });
-    let cancelled = false;
-    /** Vorschau weg; true, wenn wirklich gezogen wurde. */
-    const stop = () => {
-      if (!routeDragging) return false;
-      routeDragging = false;
-      el.classList.remove('route-dragging');
-      preview.remove();
-      ghost.remove();
-      return true;
-    };
-    const move = m => {
-      // Ein paar Pixel Zittern bleiben ein Klick (zeigt die Stelle im Höhenprofil)
-      if (cancelled || (!routeDragging && Math.hypot(m.clientX - x0, m.clientY - y0) < 5)) return;
-      if (!routeDragging) {
-        routeDragging = true;
-        onRouteHover(null);
-        el.classList.add('route-dragging');
-        preview.addTo(map);
-        ghost.addTo(map);
-      }
-      const ll = map.mouseEventToLatLng(m);
-      preview.setLatLngs([ends[0], ll, ends[1]].filter(Boolean).map(p => ('lng' in p ? p : [p.lat, p.lon])));
-      ghost.setLatLng(ll);
-    };
-    const up = u => {
-      document.removeEventListener('mousemove', move);
-      document.removeEventListener('mouseup', up);
-      document.removeEventListener('keydown', key, true);
-      map.dragging.enable();
-      const moved = stop();
-      if (!moved && !cancelled) return;
-      // Der Klick, den der Browser gleich nach dem Loslassen meldet, gehört zum Ziehen
-      swallowClick = true;
-      setTimeout(() => { swallowClick = false; });
-      if (moved) {
-        const ll = map.mouseEventToLatLng(u);
-        onRouteDrag(grab, { lat: ll.lat, lon: ll.lng });
-      }
-    };
-    // Escape bricht ab, die Route bleibt wie sie war; das Loslassen danach setzt auch keinen Stopp
-    const key = k => { if (k.key === 'Escape' && routeDragging) { k.stopPropagation(); cancelled = true; stop(); } };
-    document.addEventListener('mousemove', move);
-    document.addEventListener('mouseup', up);
-    document.addEventListener('keydown', key, true);
-  }
 
   // Eigene Position beim Navigieren (showPosition); Farben in style.css (.position-*)
   const positionLayer = L.layerGroup();
@@ -427,14 +234,14 @@ export function createMap(el, { onClick, onMarkerDrag, onRouteHover = () => {}, 
       L.polyline(latlngs, { ...line, color: '#fff', weight: 9, opacity: 1 }).addTo(routeLayer);
       // Zuoberst eine unsichtbare, breite Trefferfläche: Maus darüber bzw. Antippen zeigt die Stelle im
       // Höhenprofil. Der Klick geht nicht an die Karte – ein Zwischenstopp genau auf der Route brächte nichts.
-      // Mit der Maus gezogen, verschiebt sie die Route (startRouteDrag).
+      // Mit der Maus gezogen, verschiebt sie die Route (mapRouteDrag.js).
       const hit = () => L.polyline(latlngs, { lineCap: 'round', lineJoin: 'round', weight: 20, opacity: 0, className: 'route-hit' })
         .on('mousemove click', e => {
           L.DomEvent.stopPropagation(e);
-          if (!routeDragging) onRouteHover({ lat: e.latlng.lat, lon: e.latlng.lng });
+          if (!drag.active()) onRouteHover({ lat: e.latlng.lat, lon: e.latlng.lng });
         })
         .on('mouseout', () => onRouteHover(null))
-        .on('mousedown', startRouteDrag);
+        .on('mousedown', drag.start);
       if (!colorBy || !segments?.length) {
         L.polyline(latlngs, { ...line, color: ROUTE_COLOR, weight: 6, opacity: 1 }).addTo(routeLayer);
         hit().addTo(routeLayer);
@@ -494,18 +301,18 @@ export function createMap(el, { onClick, onMarkerDrag, onRouteHover = () => {}, 
     },
 
     /** Verpflegungsstopps: [{id, lat, lon, icon, warn, title?, popup: HTMLElement}] */
-    setStops(stops = []) { setPois('stop', stops); },
+    setStops(stops = []) { pois.set('stop', stops); },
     /** Trinkwasser an der Route (nur angezeigt, kleiner als die Stopps): [{id, lat, lon, warn, title, popup}] */
-    setWater(points = []) { setPois('water', points); },
+    setWater(points = []) { pois.set('water', points); },
     /** Gewählte Unterkünfte einer Mehrtagestour: [{id, lat, lon, icon, title?, popup}] */
-    setStays(stays = []) { setPois('stay', stays); },
+    setStays(stays = []) { pois.set('stay', stays); },
     /** Suchtreffer entlang der Route: [{id, lat, lon, icon, title?, popup}] */
-    setSearchResults(results = []) { setPois('search', results); },
+    setSearchResults(results = []) { pois.set('search', results); },
 
-    openStop(id) { openPoi('stop', id, 14); },
-    openWater(id) { openPoi('water', id, 15); },
-    openStay(id) { openPoi('stay', id, 14); },
-    openSearchResult(id) { openPoi('search', id, 15); },
+    openStop(id) { pois.open('stop', id, 14); },
+    openWater(id) { pois.open('water', id, 15); },
+    openStay(id) { pois.open('stay', id, 14); },
+    openSearchResult(id) { pois.open('search', id, 15); },
 
     closePopup() { map.closePopup(); },
 

@@ -6,7 +6,8 @@
 import { createMap } from '../map.js';
 import { createElevation } from '../elevation.js';
 import { segmentsFor } from '../surfaces.js';
-import { approxDist, indexAtDistance } from '../utils.js';
+import { indexAtDistance } from '../utils.js';
+import { nearestAlong } from '../routeGeometry.js';
 import { state, isLoop, activeVias, activeBreakdown, selectedStage } from './state.js';
 import { $ } from './dom.js';
 
@@ -28,19 +29,6 @@ function routeHover(point) {
     if (!hovered || !r) { elevation.clearAt(); return; }
     elevation.showAt(nearestAlong(r, hovered));
   });
-}
-
-/**
- * Position (m) des nächsten Routenpunkts. Bewusst über die ganze Route statt locateOnRoute: Das nimmt den ersten
- * Durchgang, bei Hin-und-zurück-Strecken also oft die falsche Richtung.
- */
-function nearestAlong(r, p) {
-  let best = Infinity, idx = 0;
-  for (let j = 0; j < r.coords.length; j++) {
-    const d = approxDist(p.lat, p.lon, r.coords[j][0], r.coords[j][1]);
-    if (d < best) { best = d; idx = j; }
-  }
-  return r.cum[idx];
 }
 
 export const map = createMap($('#map'), {

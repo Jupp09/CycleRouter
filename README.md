@@ -163,7 +163,10 @@ js/app/                Oberfläche und Ablauf
   weatherView.js       Wetter und Wind entlang der Route
   supplyView.js        Verpflegungsstopps, Trinkwasser, Regionen, Feiertage
   alongView.js         „Entlang der Route finden“
-  stagesView.js        Mehrtagestouren, Tageslängen, Unterkünfte, GPX/FIT je Tag
+  stagesView.js        Mehrtagestouren: Knopf, Tagesauswahl, Tagesliste
+  stageDialog.js       Fenster „Länge ändern“ eines Tages
+  nightView.js         Unterkunft je Nacht: Auswahl, Preis, Links, Marker
+  staySettings.js      Einstellungen für Mehrtagestouren (Zahnrad-Dialog)
   exportView.js        GPX und FIT teilen/herunterladen
   alternativesView.js  Andere Strecken zum selben Ziel vergleichen und übernehmen
   roadbookView.js      Roadbook drucken (installierte App auf iPhone/iPad: anzeigen)
@@ -182,7 +185,10 @@ js/app/                Oberfläche und Ablauf
   rideView.js          „Losfahren“: Navigation im Browser (Position, Ansagen, Bildschirm an)
   theme.js             Darstellung: System (Standard), Hell oder Dunkel – nur auf diesem Gerät
 
-js/map.js              Leaflet-Karte, Layer, Marker, Legende, Route ziehen
+js/map.js              Leaflet-Karte, Layer, Marker, Legende
+js/mapPois.js          Orte mit Popup, nahe Marker zusammenfassen
+js/mapRouteDrag.js     Routenlinie mit der Maus ziehen
+js/mapUtil.js          Kleine Helfer für die Karte
 js/geocode.js          Ortssuche (Photon, Nominatim als Ausweich)
 js/routing/            BRouter-, ORS- und Valhalla-Anbindung (Valhalla als Ausweich), Teilstück-Cache, Abbiegehinweise
 js/generators.js       Rundkurs- und Distanz-Generator

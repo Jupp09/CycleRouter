@@ -8,7 +8,7 @@ import { storage, DEFAULT_SPEED, SPEED_MIN, SPEED_MAX, setAverageSpeed, clampInt
 import { state, emit, BIKE_LABELS } from './state.js';
 import { $, $$ } from './dom.js';
 import { showRoute, replanStops, recalc } from './pipeline.js';
-import { renderStaySettings, saveStaySettings } from './stagesView.js';
+import { renderStaySettings, saveStaySettings } from './staySettings.js';
 import { openHomeSettings, saveHomeSettings, warmNewHome } from './homeView.js';
 import { savedTheme, applyTheme, saveTheme } from './theme.js';
 import { STYLES } from '../stops.js';
