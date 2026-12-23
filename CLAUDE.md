@@ -185,7 +185,7 @@ Be gentle with the public services. The server sends at most 2 parallel Overpass
 - Client code also uses the `mode`/`bike` values as keys in `PROFILES` (brouter.js, ors.js), `BICYCLE_TYPE` (valhalla.js), `DEFAULT_SPEED`/`CLIMB_RATE` (utils.js), `BIKE_LABELS`/`MODE_LABELS` (state.js) and the switch buttons and "Auswahl anpassen" checkboxes in index.html. A new mode or bike type needs entries in all of those as well as in `MODES`/`BIKES`.
 - **E-Bike** routes with BRouter's `trekking` profile plus `PARAMS.ebike` (brouter.js): profile parameters go into the URL as `profile:<name>=<value>`, which also works for uploaded EuroVelo profiles. Booleans must be `0`/`1`; brouter.de doesn't answer `false`.
 - `visibleBikes`/`visibleModes` (state.js, synced) choose which buttons the switches show. `showOnly()` in controls.js keeps the active value visible and hides a switch with fewer than two buttons; the radiogroup keyboard handling in dom.js skips hidden buttons.
-- [README.md](README.md) (German) documents features, setup and the module overview. Update it when behaviour that users see changes.
+- [README.md](README.md) (German) is a short overview: main features, setup, commands. Keep it short: update it only for new main features or changed setup steps. Details and the module overview belong in this file.
 
 ## Notes
 
