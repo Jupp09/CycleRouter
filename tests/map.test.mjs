@@ -57,8 +57,9 @@ export default async function ({ app, page: newPage, check, step, sleep }) {
   step('CyclOSM');
   let r = await zoomToMax(p, sleep);
   check('Höchstens Stufe 19, Plus-Knopf gesperrt', r.zoom === 19 && r.disabled, JSON.stringify(r));
-  await p.waitFor(`document.querySelectorAll('.leaflet-tile-loaded').length > 4`, 20000);
-  const t = await tiles(p);
+  // Die Kacheln der vorigen Stufen bleiben liegen, bis die neuen geladen sind – warten, bis nur noch die neuen da sind
+  let t = await tiles(p);
+  for (let i = 0; i < 100 && !(t.loaded > 4 && t.z === '18'); i++) { await sleep(300); t = await tiles(p); }
   check('Kacheln der Stufe 18 geladen (vergrößert)', t.loaded > 0 && t.z === '18', JSON.stringify(t));
   await p.shot('1-cyclosm-19');
 
