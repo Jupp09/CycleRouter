@@ -39,6 +39,8 @@ export default async function ({ app, page: newPage, check, step, sleep }) {
   await page.clickMap(50.83, 6.93); await sleep(800);
   check('Mit Zwischenstopp neu berechnet', await page.waitFor(`document.querySelectorAll('.via-pin').length === 1 && ${HAS_ROUTE} && ${IDLE}`, 120000));
   await page.ev(keep('B'));
+  // Erst weiter, wenn die Adressen da sind (die Ortssuche kann einige Sekunden brauchen) – sonst ändern sich die Felder im Test
+  await page.waitFor(`['#start-input', '#end-input'].every(s => document.querySelector(s).value !== 'Ort wird ermittelt …')`, 20000);
   const withVia = await page.ev(NOW);
 
   step('Rückgängig per Knopf');
