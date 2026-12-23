@@ -32,12 +32,19 @@ function findBrowser() {
   return found;
 }
 
+/**
+ * Eine Maus vorgeben: Auf Rechnern ohne Zeigegerät (Container, CI) meldete der Browser sonst `pointer: none`, und alles
+ * unter `@media (pointer: fine)` fehlte. Handy-Seiten (`mobile`) stellen trotzdem auf Touch um. Werte aus Blinks
+ * PointerType (4 = fein) und HoverType (2 = kann schweben).
+ */
+const MOUSE = '--blink-settings=primaryPointerType=4,availablePointerTypes=4,primaryHoverType=2,availableHoverTypes=2';
+
 /** Browser starten → {newPage, close}. `headless: false` zeigt das Fenster (zum Zuschauen beim Fehlersuchen). */
 export async function launchBrowser({ headless = true } = {}) {
   const exe = findBrowser();
   const profile = mkdtempSync(join(tmpdir(), 'cyclorouter-test-'));
   const proc = spawn(exe, [
-    ...(headless ? ['--headless=new'] : []),
+    ...(headless ? ['--headless=new', MOUSE] : []),
     '--remote-debugging-port=0', `--user-data-dir=${profile}`,
     '--no-first-run', '--no-default-browser-check', '--disable-sync', '--disable-features=Translate',
     'about:blank',
