@@ -32,6 +32,8 @@ on('account', () => {
 // ---------- Route ↔ Datenbank ----------
 
 const round5 = v => Math.round(v * 1e5) / 1e5; // ~1 m genau
+/** Für die Linie so genau wie BRouter: Auf 5 Stellen gerundet bekäme sie kleine Zacken und würde einige Meter länger. */
+const round6 = v => Math.round(v * 1e6) / 1e6;
 
 /**
  * Aktuelle Route für die Datenbank – ohne Verpflegungsstopps und Übernachtungen (die werden beim Öffnen
@@ -50,7 +52,7 @@ function serializeRoute(name) {
     data: {
       v: 1, traffic: state.traffic, eurovelo: state.eurovelo, provider: state.provider,
       ...(state.avoidFerries && { avoidFerries: true }),
-      coords: r.coords.map(([lat, lon, ele]) => [round5(lat), round5(lon), ele == null ? null : Math.round(ele * 10) / 10]),
+      coords: r.coords.map(([lat, lon, ele]) => [round6(lat), round6(lon), ele == null ? null : Math.round(ele * 10) / 10]),
       segments: r.segments || [],
       // Abbiegehinweise für FIT-Kurs und Navigation, kompakt als [punkt, befehl, ausfahrt, winkel, straße?];
       // die aus der Form eines importierten Wegs abgeleiteten entstehen beim Öffnen neu
