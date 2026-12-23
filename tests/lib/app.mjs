@@ -10,6 +10,11 @@ export const IDLE = `(document.querySelector('#status').hidden || !/gesucht|gepl
 /** Route mit Verpflegungsstopps und Trinkwasser fertig. */
 export const SUPPLY_DONE = `!document.querySelector('#stops').hidden && !document.querySelector('#water').hidden && ${IDLE}`;
 export const HAS_ROUTE = `!document.querySelector('#results').hidden && !!document.querySelector('#stat-dist').textContent`;
+/** Die Karte steht: Nach dem Berechnen fährt sie noch kurz auf die Route – Bildschirmpunkte der Linie erst danach ablesen. */
+export const MAP_STILL = `(async () => {
+  const at = () => { const r = document.querySelector('#map path.route-hit')?.getBoundingClientRect(); return r && [r.x, r.y, r.width, r.height].join(); };
+  const before = at(); await new Promise(done => setTimeout(done, 250));
+  return !!before && before === at(); })()`;
 
 /** Rund um Köln/Bonn – Ausschnitt, in dem die meisten Tests ihre Routen klicken. */
 /**
