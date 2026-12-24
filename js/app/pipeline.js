@@ -272,7 +272,7 @@ export function replanStops() {
 export function calcAB() {
   if (!state.start || !state.end) { updateMarkers(); return; }
   const points = abPoints();
-  run(signal => route(provider(), points, routeOpts(), signal));
+  return run(signal => route(provider(), points, routeOpts(), signal));
 }
 
 /** So weit (m) darf ein Zwischenstopp neben einer gewählten anderen Strecke liegen, ohne dass sie verfällt */
@@ -345,7 +345,7 @@ export function generate() {
   checkpoint('Route erzeugt'); // „Rückgängig“ führt zur vorigen Variante
   const bearing = state.direction === 'random' ? seededRandom(state.seed)() * 360 : Number(state.direction);
   const generator = state.mode === 'loop' ? generateLoop : generateOneWay;
-  run(signal => generator({
+  return run(signal => generator({
     provider: provider(), start: state.start, distance: state.distanceKm * 1000, bearing, seed: state.seed,
     anyDirection: state.direction === 'random',
     // Rundkurs nach Fahrzeit (Einstellung): Ziel ist die reine Fahrzeit statt der Länge
@@ -363,5 +363,5 @@ export function generate() {
 export function recalc() {
   if (!state.route) return;
   if (state.track?.variant) state.track = null; // andere Strecke der alten Einstellungen
-  if (state.mode === 'ab') calcAB(); else generate();
+  return state.mode === 'ab' ? calcAB() : generate();
 }

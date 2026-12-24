@@ -2,6 +2,7 @@ import { storage } from './utils.js';
 import { CATEGORIES } from './surfaces.js';
 import { named, motion, reduceMotion } from './mapUtil.js';
 import { createPois } from './mapPois.js';
+import { createBlocks } from './mapBlocks.js';
 import { createRouteDrag } from './mapRouteDrag.js';
 
 const L = window.L;
@@ -82,6 +83,7 @@ function createLegend() {
         <li><span class="legend-icon"><span class="pin-stop pin-warn">☕</span></span>Öffnungszeiten unklar oder evtl. zu</li>
         <li><span class="legend-icon"><span class="pin-water">💧</span></span>Trinkwasser</li>
         <li><span class="legend-icon"><span class="pin-stay">🏨</span></span>Unterkunft</li>
+        <li><span class="legend-icon"><span class="pin-block"></span></span>Gesperrte Stelle</li>
         <li><span class="legend-icon"><span class="pin-cluster">3</span></span>Mehrere Orte – antippen zum Vergrößern</li>
       </ul>`;
       for (const pin of box.querySelectorAll('.legend-icon')) pin.setAttribute('aria-hidden', 'true');
@@ -183,6 +185,7 @@ export function createMap(el, { onClick, onMarkerDrag, onRouteHover = () => {}, 
   const alternativeLayer = L.layerGroup().addTo(map);
   const dimLayer = L.layerGroup().addTo(map);
   const pois = createPois(map, el);
+  const blocks = createBlocks(map);
   // Nicht interaktiv: Er sitzt genau unter dem Mauszeiger und würde der Routenlinie sonst die Maus wegnehmen
   // Weiß gefüllt: In Routenfarbe ginge er auf der Linie unter, auf der er sitzt
   const hoverMarker = L.circleMarker([0, 0], { radius: 8, color: '#111827', weight: 3, fillColor: '#fff', fillOpacity: 1, interactive: false });
@@ -313,6 +316,15 @@ export function createMap(el, { onClick, onMarkerDrag, onRouteHover = () => {}, 
     openWater(id) { pois.open('water', id, 15); },
     openStay(id) { pois.open('stay', id, 14); },
     openSearchResult(id) { pois.open('search', id, 15); },
+
+    /** Gesperrte Stellen: [{lat, lon, radius, title, popup: HTMLElement}] */
+    setBlocks(list) { blocks.set(list); },
+    /** Popup der Sperre `index` öffnen, auf Wunsch vorher dorthin springen */
+    openBlock(index, jump = false) { blocks.open(index, jump); },
+    /** Knopf „Stelle sperren“ auf der Karte: `fn(button)` bei Klick */
+    onBlockButton(fn) { blocks.onButton(fn); },
+    /** Auswahlmodus: Klicks gehen überall an die Karte, auch auf Routenlinie und Markern (style.css .picking) */
+    setPicking(on) { map.closePopup(); el.classList.toggle('picking', on); blocks.pressed(on); },
 
     closePopup() { map.closePopup(); },
 

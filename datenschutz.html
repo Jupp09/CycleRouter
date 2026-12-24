@@ -58,7 +58,7 @@
   <p>Damit die App sich deine Wahl merkt und schnell startet, speichert sie in deinem Browser (Local Storage, IndexedDB,
     Cache des Service Workers):</p>
   <ul>
-    <li>deine Einstellungen (Fahrrad, Tempo, Darstellung, Heimatadresse, falls angegeben, u. a.) und den zuletzt
+    <li>deine Einstellungen (Fahrrad, Tempo, Darstellung, gesperrte Stellen, Heimatadresse, falls angegeben, u. a.) und den zuletzt
       angesehenen Kartenausschnitt,</li>
     <li>den API-Schlüssel für OpenRouteService, falls du einen einträgst – er verlässt deinen Browser nur in Richtung
       OpenRouteService,</li>
@@ -90,7 +90,7 @@
       (tile-cyclosm.openstreetmap.fr, Standard), je nach gewählter Kartenart OpenStreetMap (OpenStreetMap Foundation,
       Vereinigtes Königreich), OpenTopoMap (opentopomap.org), Waymarked Trails (Radrouten-Ebene) und – nur bei der Kartenart
       „Satellit“ – Esri (server.arcgisonline.com, USA).</li>
-    <li><strong>Routenberechnung</strong> (Start, Ziel und Zwischenpunkte): zuerst unser eigener Routenserver (siehe
+    <li><strong>Routenberechnung</strong> (Start, Ziel, Zwischenpunkte und gesperrte Stellen in der Nähe): zuerst unser eigener Routenserver (siehe
       Abschnitt 2); ist er ausgelastet oder fehlt ihm etwas, der öffentliche Server brouter.de und als letzter Ausweich
       Valhalla des FOSSGIS e. V. (valhalla1.openstreetmap.de). Nur wenn du in den Einstellungen OpenRouteService wählst und
       einen eigenen Schlüssel einträgst: OpenRouteService der HeiGIT gGmbH, Heidelberg.</li>

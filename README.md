@@ -4,7 +4,7 @@ Routenplaner für **Rennrad**, **Gravelbike**, **Trekkingrad** und **E-Bike** au
 
 ## Funktionen
 
-- **Planen:** von A nach B, nach Wunschdistanz oder als Rundkurs (nach Länge oder Fahrzeit), mit Zwischenstopps und anderen Strecken im Vergleich
+- **Planen:** von A nach B, nach Wunschdistanz oder als Rundkurs (nach Länge oder Fahrzeit), mit Zwischenstopps, anderen Strecken im Vergleich und gesperrten Stellen (z. B. Baustellen), um die alle Routen herumführen
 - **Auswerten:** Höhenprofil, Anstiege, Untergrund, Wegtyp, Fahrzeit, Tageslicht, Wetter und Wind
 - **Verpflegung:** Stopps, die bei der Ankunft geöffnet haben, dazu Trinkwasser, Cafés, Fahrradläden und Bahnhöfe an der Route
 - **Mehrtagestouren:** Tagesetappen mit Unterkünften und geschätzten Preisen

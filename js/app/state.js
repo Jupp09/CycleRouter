@@ -17,6 +17,7 @@ import { hasElevation } from '../climbs.js';
 import { storage, newSeed, toDateTimeLocal, formatDayDate, formatClock } from '../utils.js';
 import { stageStats } from '../timeline.js';
 import { BIKES, MODES } from '../shared.js';
+import { cleanBlocks } from '../routing/blocks.js';
 
 export const MODE_LABELS = { ab: 'Route', distance: 'Strecke', loop: 'Rundkurs' };
 // „Trekking“ statt „Fahrrad“: Neben Rennrad, Gravel und E-Bike sagte „Fahrrad“ nichts (alles sind Fahrräder)
@@ -46,6 +47,7 @@ export const state = {
   traffic: storage.get('traffic', 'normal'),      // nur Rennrad mit BRouter
   eurovelo: storage.get('eurovelo', 'off'),       // 'off' | 'prefer' | 'strong'
   avoidFerries: storage.get('avoidFerries', false) === true, // Fähren meiden (alle Dienste)
+  blocks: cleanBlocks(storage.get('blocks', [])), // gesperrte Stellen {lat, lon, radius, label?, shared?} (blocksView.js)
   provider: storage.get('provider', 'brouter'),   // Schlüssel in providers
   mode: storage.get('mode', 'ab'),                // 'ab' | 'distance' | 'loop'
   distanceKm: storage.get('distanceKm', 60),      // Wunschdistanz für Distanz/Rundkurs
@@ -125,12 +127,12 @@ export function provider() {
   return providers[state.provider];
 }
 
-/** Optionen für provider.route(): Fahrradtyp, Verkehr, EuroVelo (nur wo der Dienst es kann), Fähren meiden. */
+/** Optionen für provider.route(): Fahrradtyp, Verkehr, EuroVelo (nur wo der Dienst es kann), Fähren meiden, gesperrte Stellen. */
 export function routeOpts() {
   return {
     bike: state.bike, traffic: state.traffic,
     eurovelo: provider().supportsEurovelo ? state.eurovelo : 'off',
-    avoidFerries: state.avoidFerries,
+    avoidFerries: state.avoidFerries, blocks: state.blocks,
   };
 }
 
