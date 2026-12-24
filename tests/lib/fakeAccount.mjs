@@ -1,7 +1,7 @@
 // Konto-API im Speicher – nur für die Browsertests, damit sie ohne MariaDB laufen.
 // Fängt im Testbrowser die Aufrufe an /api/account…, /api/settings, /api/routes…, /api/shared/…, /api/feedback und
 // /api/admin/status ab
-// (DevTools Fetch.requestPaused) und beantwortet sie wie server/accountApi.mjs. Getestet wird so die
+// (page.intercept in browser.mjs) und beantwortet sie wie server/accountApi.mjs. Getestet wird so die
 // Oberfläche; die echte Server-API mit SQL deckt das nicht ab.
 //
 // Angemeldet ist eine *Seite* (ein Testgerät), nicht ein Cookie: Die Sitzung hängt an der DevTools-Sitzung
@@ -183,37 +183,14 @@ export function createAccountStore() {
   return {
     /** Konto-Aufrufe dieser Seite ab jetzt hier beantworten (vor page.open aufrufen). */
     async attach(page) {
-      page.on(async (method, p) => {
-        if (method !== 'Fetch.requestPaused') return;
-        // Netz gesperrt (page.setOffline): Die Anfrage scheitert wie ohne Verbindung, statt beantwortet zu werden
-        if (page.offline) {
-          await page.send('Fetch.failRequest', { requestId: p.requestId, errorReason: 'InternetDisconnected' }).catch(() => {});
-          return;
-        }
-        const { url, method: verb, postData, postDataEntries, hasPostData } = p.request;
-        let raw = postDataEntries?.length
-          ? Buffer.concat(postDataEntries.map(e => Buffer.from(e.bytes || '', 'base64'))).toString('utf8')
-          : postData || '';
-        // Große Körper (lange Routen) liefert der Browser nicht mit – dann einzeln abholen
-        if (!raw && hasPostData && p.networkId) {
-          raw = (await page.send('Network.getRequestPostData', { requestId: p.networkId }).catch(() => ({}))).postData || '';
-        }
-        let status, data;
+      const patterns = ['account', 'settings', 'routes', 'shared', 'feedback', 'admin'].map(p => `*/api/${p}*`);
+      await page.intercept(patterns, ({ method, path, search, host, body }) => {
         try {
-          [status, data] = handle(page.sessionId, verb, new URL(url).pathname, raw ? JSON.parse(raw) : {}, new URL(url).host, new URL(url).searchParams);
+          return handle(page.sessionId, method, path, body, host, search);
         } catch (e) {
           if (!(e instanceof ApiError)) throw e;
-          [status, data] = [e.status, { error: e.message }];
+          return [e.status, { error: e.message }];
         }
-        await page.send('Fetch.fulfillRequest', {
-          requestId: p.requestId, responseCode: status,
-          responseHeaders: [{ name: 'Content-Type', value: 'application/json; charset=utf-8' }, { name: 'Cache-Control', value: 'no-store' }],
-          body: Buffer.from(JSON.stringify(data)).toString('base64'),
-        }).catch(() => {}); // Seite inzwischen neu geladen
-      });
-      await page.send('Network.enable');
-      await page.send('Fetch.enable', {
-        patterns: ['account', 'settings', 'routes', 'shared', 'feedback', 'admin'].map(p => ({ urlPattern: `*/api/${p}*`, requestStage: 'Request' })),
       });
     },
     get userCount() { return users.size; },

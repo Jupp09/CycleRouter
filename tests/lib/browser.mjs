@@ -160,6 +160,32 @@ async function newPage(send, listeners, { width = 1400, height = 900, mobile = f
   };
   let view = null;
 
+  /** Von Attrappen beantwortete Adressen, siehe page.intercept() */
+  const interceptors = [];
+  handlers.add(async (method, p) => {
+    if (method !== 'Fetch.requestPaused') return;
+    if (page.offline) {
+      await s('Fetch.failRequest', { requestId: p.requestId, errorReason: 'InternetDisconnected' }).catch(() => {});
+      return;
+    }
+    const { url, method: verb, postData, postDataEntries, hasPostData } = p.request;
+    let raw = postDataEntries?.length
+      ? Buffer.concat(postDataEntries.map(e => Buffer.from(e.bytes || '', 'base64'))).toString('utf8')
+      : postData || '';
+    // Große Körper (lange Routen) liefert der Browser nicht mit – dann einzeln abholen
+    if (!raw && hasPostData && p.networkId) {
+      raw = (await s('Network.getRequestPostData', { requestId: p.networkId }).catch(() => ({}))).postData || '';
+    }
+    const { pathname: path, searchParams: search, host } = new URL(url);
+    const [status, data] = interceptors.find(i => i.matches(url)).respond({ method: verb, path, search, host, body: raw ? JSON.parse(raw) : {} });
+    await s('Fetch.fulfillRequest', {
+      requestId: p.requestId, responseCode: status,
+      responseHeaders: [{ name: 'Content-Type', value: 'application/json; charset=utf-8' }, { name: 'Cache-Control', value: 'no-store' },
+        { name: 'Access-Control-Allow-Origin', value: '*' }], // nachgestellte fremde Dienste
+      body: Buffer.from(JSON.stringify(data)).toString('base64'),
+    }).catch(() => {}); // Seite inzwischen neu geladen
+  });
+
   const page = {
     send: s, ev, waitFor, errors, sessionId,
     on: fn => handlers.add(fn),
@@ -180,6 +206,21 @@ async function newPage(send, listeners, { width = 1400, height = 900, mobile = f
         await send('Network.emulateNetworkConditions', conditions, worker);
       }
       page.offline = offline;
+    },
+
+    /**
+     * Anfragen der Seite abfangen und selbst beantworten (Attrappen). `patterns`: Adressen mit `*`; `respond` bekommt
+     * {method, path, search, host, body} und liefert [Status, Daten]. Mehrere Attrappen je Seite gehen, solange sich
+     * ihre Adressen nicht überschneiden. Mit gesperrtem Netz (setOffline) scheitert die Anfrage wie ohne Verbindung.
+     * @param {string[]} patterns
+     * @param {(request: {method: string, path: string, search: URLSearchParams, host: string, body: any}) => [number, any]} respond
+     */
+    async intercept(patterns, respond) {
+      const rules = patterns.map(p => new RegExp('^' + p.split('*').map(t => t.replace(/[.?+^$()[\]{}|\\]/g, '\\$&')).join('.*') + '$'));
+      interceptors.push({ patterns, matches: url => rules.some(r => r.test(url)), respond });
+      await s('Network.enable');
+      // Fetch.enable ersetzt die bisherigen Muster – daher immer alle
+      await s('Fetch.enable', { patterns: interceptors.flatMap(i => i.patterns).map(urlPattern => ({ urlPattern, requestStage: 'Request' })) });
     },
 
     /**
