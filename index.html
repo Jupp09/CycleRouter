@@ -205,6 +205,12 @@
           <label class="check" id="avoid-ferries-field" title="Fähren nur nehmen, wenn das Ziel anders nicht erreichbar ist (BRouter und OpenRouteService: gar nicht).">
             <input type="checkbox" id="avoid-ferries"> Fähren meiden
           </label>
+          <!-- Baustellen und unangenehme Straßen (blocksView.js), gelten für alle Routen -->
+          <div class="blocks" role="group" aria-labelledby="h-blocks">
+            <span id="h-blocks">Gesperrte Stellen</span>
+            <button type="button" id="btn-add-block">Stelle sperren</button>
+            <ul id="block-list"></ul>
+          </div>
           <p class="hint" id="provider-hint" hidden></p>
           <label class="field inline">
             <span>Routing</span>
@@ -282,6 +288,7 @@
         <li class="hint warn" id="routing-fallback" hidden></li>
         <li class="hint" id="routing-server" hidden></li>
         <li class="hint" id="ferry-share" hidden></li>
+        <li class="hint warn" id="block-hint" hidden></li>
         <li class="hint" id="station-hint" hidden></li>
         <li class="weather" id="weather" hidden>
           <div id="weather-summary"></div>
@@ -407,6 +414,14 @@
 
   <main class="map-area" aria-label="Karte und Höhenprofil">
     <p id="map-help" class="sr-only">Mit den Pfeiltasten verschieben, mit Plus und Minus zoomen. Start, Ziel und Zwischenstopps lassen sich auch über die Eingabefelder setzen. Mit der Maus lässt sich die Routenlinie ziehen; dort entsteht ein Zwischenstopp.</p>
+    <!-- Auswahlmodus „Stelle sperren“ (blocksView.js): Der nächste Kartenklick setzt die Sperre -->
+    <section class="block-panel" id="block-panel" hidden aria-labelledby="block-title">
+      <p id="block-title">Tippe auf die Stelle, um die die Route herumführen soll.</p>
+      <div class="ride-buttons">
+        <button type="button" id="block-center">Kartenmitte sperren</button>
+        <button type="button" id="block-cancel">Abbrechen</button>
+      </div>
+    </section>
     <!-- „Losfahren“ (rideView.js): nächster Hinweis groß, darunter Rest, Ankunft und nächster Halt. Ansagen kommen
          über die Sprachausgabe bzw. announce(), nicht über eine Live-Region – die Entfernung ändert sich jede Sekunde. -->
     <section class="ride-panel" id="ride-panel" hidden aria-labelledby="ride-title" tabindex="-1">

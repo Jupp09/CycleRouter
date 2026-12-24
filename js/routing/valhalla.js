@@ -3,6 +3,7 @@
 // nicht. Nutzungsbedingungen: nur moderate Nutzung – deshalb ausschließlich als Notlösung.
 import { mergeSegments } from '../surfaces.js';
 import { haversine } from '../utils.js';
+import { relevantBlocks, valhallaRings } from './blocks.js';
 
 const ENDPOINT = 'https://valhalla1.openstreetmap.de';
 
@@ -164,7 +165,8 @@ export const valhalla = {
   supportsTraffic: true,
   perLeg: true,
 
-  async route(points, { bike, traffic, avoidFerries = false }, signal) {
+  async route(points, { bike, traffic, avoidFerries = false, blocks = [] }, signal) {
+    const rings = valhallaRings(relevantBlocks(points, blocks));
     const costing = 'bicycle';
     const costingOptions = { bicycle: {
       bicycle_type: BICYCLE_TYPE[bike] || 'Hybrid', use_roads: USE_ROADS[traffic] ?? 0.5,
@@ -176,6 +178,7 @@ export const valhalla = {
       locations: points.map(p => ({ lat: p.lat, lon: p.lon })),
       // Manöver ohne Anweisungstexte (die baut navigation.js auf Deutsch): Typ, Straße, Richtung und Punkt genügen
       costing, costing_options: costingOptions, directions_type: 'maneuvers', elevation_interval: ELEVATION_INTERVAL,
+      ...(rings.length && { exclude_polygons: rings }),
     }, signal);
     // Mehrere Teilstücke (legs) zu einer Linie verbinden; der erste Punkt eines Teilstücks = letzter des vorigen
     let coords = [];

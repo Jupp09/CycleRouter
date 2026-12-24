@@ -31,8 +31,15 @@ function routeHover(point) {
   });
 }
 
+let picker = null;
+/** Den nächsten Kartenklick an `fn` geben statt an die Wegpunkte (blocksView.js); null: wieder wie sonst. */
+export function pickPoint(fn) { picker = fn; }
+
 export const map = createMap($('#map'), {
-  onClick: point => { routeHover(null); handlers.onClick?.(point); },
+  onClick: point => {
+    routeHover(null);
+    if (picker) picker(point); else handlers.onClick?.(point);
+  },
   onMarkerDrag: (index, point) => handlers.onMarkerDrag?.(index, point),
   onRouteHover: routeHover,
   onRouteDragStart: point => handlers.onRouteDragStart?.(point) ?? null,

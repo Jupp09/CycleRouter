@@ -1,6 +1,7 @@
 import { brouter } from './brouter.js';
 import { ors } from './ors.js';
 import { valhalla } from './valhalla.js';
+import { nogosParam, relevantBlocks } from './blocks.js';
 import { routingNotice } from './notice.js';
 import { computeStats, haversine, formatKm } from '../utils.js';
 import { mergeSegments } from '../surfaces.js';
@@ -164,8 +165,8 @@ const inflight = new Map();              // schlüssel → {promise, ctrl, waite
 const busyUntil = new Map();             // dienst-id → Zeitpunkt
 
 const pointKey = p => `${p.lat.toFixed(6)},${p.lon.toFixed(6)}`;
-const legKey = (provider, a, b, { bike, traffic, eurovelo, avoidFerries }) =>
-  `${provider.id}|${bike}|${traffic}|${eurovelo}|${avoidFerries ? 'ohne Fähren' : ''}|${pointKey(a)}|${pointKey(b)}`;
+const legKey = (provider, a, b, { bike, traffic, eurovelo, avoidFerries, blocks }) =>
+  `${provider.id}|${bike}|${traffic}|${eurovelo}|${avoidFerries ? 'ohne Fähren' : ''}|${nogosParam(relevantBlocks([a, b], blocks))}|${pointKey(a)}|${pointKey(b)}`;
 
 function cacheGet(key) {
   const hit = legCache.get(key);

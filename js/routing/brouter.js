@@ -1,6 +1,7 @@
 import { classifyOsmTags, mergeSegments } from '../surfaces.js';
 import { haversine } from '../utils.js';
 import { routingNotice } from './notice.js';
+import { nogosParam, relevantBlocks } from './blocks.js';
 import { sleep, withTimeout, LONG_LEG_M } from '../shared.js';
 
 /** Hochladen eines Profils: Ohne Zeitlimit hinge bei einem hängenden brouter.de jede Berechnung mit EuroVelo. */
@@ -99,9 +100,12 @@ const BUSY_STATUS = new Set([429, 502, 503, 504]);
 const RETRY_DELAYS = [2000, 5000];
 
 /** Punkt liegt abseits befahrbarer Wege – andere Server kämen zum selben Ergebnis. */
-const NOT_ROUTABLE = /not mapped|no track found|position not/i;
+const NOT_ROUTABLE = /not mapped|no track found|position not|island detected/i;
 
-function translateError(text, avoidFerries = false) {
+function translateError(text, avoidFerries = false, blocked = false) {
+  if (blocked && /no track found|island/i.test(text)) {
+    return 'Um die gesperrten Stellen herum wurde kein Weg gefunden – verkleinere eine Sperre oder hebe sie auf.';
+  }
   // Mit gesperrten Fähren heißt „kein Weg“ meist: Das Ziel (oder der Start) liegt auf einer Insel
   if (avoidFerries && /no track found/i.test(text)) {
     return 'Ohne Fähre wurde kein Weg gefunden – liegt ein Punkt auf einer Insel? Dann unter „Mehr Optionen“ „Fähren meiden“ ausschalten.';
@@ -237,11 +241,12 @@ async function customProfile(endpoint, name, penalty, noFerries, signal, force =
 }
 
 /** Eine Anfrage → {ok, text, busy}. `busy`: ausgelastet bzw. nicht erreichbar (neuer Versuch sinnvoll). */
-async function requestOnce(endpoint, points, profile, signal, params = {}, variant = 0) {
+async function requestOnce(endpoint, points, profile, signal, params = {}, variant = 0, blocks = []) {
   const lonlats = points.map(p => `${p.lon.toFixed(6)},${p.lat.toFixed(6)}`).join('|');
   const extra = Object.entries(params).map(([k, v]) => `&profile:${k}=${encodeURIComponent(v)}`).join('');
   // timode=1: Abbiegehinweise (voicehints) für den FIT-Kurs (js/fit.js); kostet BRouter kaum etwas
-  const url = `${endpoint}?lonlats=${encodeURIComponent(lonlats)}&profile=${profile}${extra}&alternativeidx=${variant}&format=geojson&timode=1`;
+  const url = `${endpoint}?lonlats=${encodeURIComponent(lonlats)}&profile=${profile}${extra}&alternativeidx=${variant}&format=geojson&timode=1`
+    + (blocks.length ? `&nogos=${encodeURIComponent(nogosParam(blocks))}` : '');
   let res;
   try {
     res = await fetch(url, { signal });
@@ -261,9 +266,9 @@ async function requestOnce(endpoint, points, profile, signal, params = {}, varia
  * Neue Versuche rechnen mit `retryParams` (kürzere Suche), damit der Server sie nicht wieder abbricht.
  * `retries: false` (BRouter gerade als ausgelastet bekannt): nur ein Versuch.
  */
-async function request(endpoint, points, profile, signal, retries = true, params = {}, variant = 0, retryParams = params) {
+async function request(endpoint, points, profile, signal, retries = true, params = {}, variant = 0, retryParams = params, blocks = []) {
   for (let attempt = 0; ; attempt++) {
-    const r = await requestOnce(endpoint, points, profile, signal, attempt ? retryParams : params, variant);
+    const r = await requestOnce(endpoint, points, profile, signal, attempt ? retryParams : params, variant, blocks);
     if (r.ok || !r.busy || !retries || attempt >= RETRY_DELAYS.length) return r;
     routingNotice(`BRouter ist ausgelastet – neuer Versuch in ${RETRY_DELAYS[attempt] / 1000} s …`);
     await sleep(RETRY_DELAYS[attempt], signal);
@@ -284,7 +289,8 @@ export const brouter = {
    * points: [{lat, lon}, ...] → {coords: [[lat, lon, ele], ...], segments, server}.
    * Fehler tragen `busy: true`, wenn BRouter ausgelastet bzw. nicht erreichbar war.
    */
-  async route(points, { bike, traffic, eurovelo = 'off', avoidFerries = false, retries = true, variant = 0 }, signal) {
+  async route(points, { bike, traffic, eurovelo = 'off', avoidFerries = false, retries = true, variant = 0, blocks: allBlocks = [] }, signal) {
+    const blocks = relevantBlocks(points, allBlocks);
     const base = PROFILES[bike][traffic] || PROFILES[bike].normal;
     const penalty = EUROVELO_PENALTY[eurovelo];
     const noFerries = avoidFerries && !FERRY_PARAM.has(base); // sonst als URL-Parameter (s. u.)
@@ -304,11 +310,11 @@ export const brouter = {
       }
       const quick = { ...params, ...ownSearch(base, points) };
       const p = endpoint === OWN ? quick : params;
-      let r = await request(endpoint, points, profile, signal, retry, p, variant, quick);
+      let r = await request(endpoint, points, profile, signal, retry, p, variant, quick, blocks);
       // Abgelaufenes hochgeladenes Profil → einmal neu hochladen
       if (!r.ok && !r.busy && profile !== base && /profile/i.test(r.text)) {
         profile = await customProfile(endpoint, base, penalty, noFerries, signal, true);
-        r = await request(endpoint, points, profile, signal, retry, p, variant, quick);
+        r = await request(endpoint, points, profile, signal, retry, p, variant, quick, blocks);
       }
       return r;
     };
@@ -324,7 +330,7 @@ export const brouter = {
         r = { ok: false, busy: true, text: e.message }; // Upload gescheitert
       }
       if (!r.ok) {
-        if (NOT_ROUTABLE.test(r.text)) throw new Error(translateError(r.text, avoidFerries));
+        if (NOT_ROUTABLE.test(r.text)) throw new Error(translateError(r.text, avoidFerries, blocks.length > 0));
         if (r.busy) ownPausedUntil = Date.now() + OWN_PAUSE;
         if (r.status === 404) ownCheck = Promise.resolve(false); // Weg abgeschaltet (BRouter selbst antwortet mit 400)
         // Sonst z. B. fehlende Kartendaten oder ein fehlendes Profil auf dem eigenen Server
@@ -335,7 +341,7 @@ export const brouter = {
     }
     r ??= await attempt(PUBLIC, retries);
     const { ok, text, busy } = r;
-    if (!ok) throw Object.assign(new Error(translateError(text, avoidFerries)), { busy });
+    if (!ok) throw Object.assign(new Error(translateError(text, avoidFerries, blocks.length > 0)), { busy });
 
     const feature = JSON.parse(text).features[0];
     const coords = feature.geometry.coordinates.map(([lon, lat, ele]) => [lat, lon, ele ?? null]);

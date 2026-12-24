@@ -7,6 +7,7 @@
  *   pipeline.js       Berechnungsablauf (Grundroute → Mehrtagestour → Verpflegungsstopps)
  *   controls.js       Fahrrad, Modus, Dienst, Distanz …
  *   waypoints.js      Start/Ziel, Zwischenstopps, Kartenklick, Marker verschieben
+ *   blocksView.js     gesperrte Stellen (Baustellen …), um die die Route herumführt
  *   resultsView.js    Kennzahlen, Tageslicht, Untergrund/Wegtyp, Routenname
  *   weatherView.js    Wetter und Wind entlang der Route
  *   supplyView.js     Verpflegungsstopps, Regionen, Feiertage
@@ -32,6 +33,7 @@
 import './errorReport.js'; // zuerst: meldet auch Fehler, die die übrigen Module beim Start werfen
 import { syncUi } from './app/controls.js';
 import './app/waypoints.js';
+import './app/blocksView.js';
 import './app/resultsView.js';
 import './app/weatherView.js';
 import './app/supplyView.js';

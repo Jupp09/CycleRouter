@@ -293,6 +293,7 @@ body:has(#results:not([hidden])) .tagline { display: none; }
 #alternatives-box { margin-top: 14px; }
 #alternatives-hint { margin: 6px 0 0; }
 #routing-server::before { content: "🖥️"; content: "🖥️" / ""; }
+#block-hint::before { content: "⛔"; content: "⛔" / ""; }
 #ferry-share::before { content: "⛴️"; content: "⛴️" / ""; }
 #daylight::before { content: "☀️"; content: "☀️" / ""; }
 #daylight.warn::before { content: "🌙"; content: "🌙" / ""; }
@@ -576,6 +577,28 @@ button.danger { background: var(--error-bg); color: var(--error-text); border-co
 @media (pointer: fine) { .leaflet-interactive.route-hit { cursor: grab; } }
 .leaflet-container.route-dragging, .leaflet-container.route-dragging .leaflet-interactive { cursor: grabbing; }
 
+/* „Stelle sperren“ (blocksView.js): Im Auswahlmodus gehen Klicks überall an die Karte */
+.leaflet-container.picking { cursor: crosshair; }
+.leaflet-container.picking :is(path.leaflet-interactive, .leaflet-marker-icon) { pointer-events: none; }
+.leaflet-bar a.block-button { display: grid; place-items: center; }
+.block-button svg { width: 18px; height: 18px; fill: none; stroke: #b3261e; stroke-width: 2.5; stroke-linecap: round; }
+.block-button[aria-pressed="true"] { background: #b3261e; }
+.block-button[aria-pressed="true"] svg { stroke: #fff; }
+path.block-area { stroke: #b3261e; fill: #b3261e; fill-opacity: .15; }
+/* Wie das Verkehrszeichen „Einfahrt verboten“: am weißen Balken auch ohne Farbe zu erkennen */
+.block-pin, .pin-block {
+  width: 22px; height: 22px; border-radius: 50%; display: grid; place-items: center;
+  background: #b3261e; border: 2px solid #fff; box-shadow: 0 1px 4px rgba(0, 0, 0, .45);
+}
+.block-pin::before, .pin-block::before { content: ""; width: 12px; height: 4px; background: #fff; }
+.blocks { display: flex; flex-wrap: wrap; align-items: center; justify-content: space-between; gap: 6px 12px; margin: 4px 0 8px; }
+.blocks ul { list-style: none; margin: 0; padding: 0; width: 100%; display: grid; gap: 6px; }
+.blocks ul:empty { display: none; }
+.blocks li { display: flex; align-items: center; gap: 10px; }
+.blocks li > :first-child { flex: 1; min-width: 0; text-align: left; overflow-wrap: anywhere; }
+.blocks li select { flex: none; width: auto; }
+.stop-popup select { margin-top: 6px; }
+
 /* Trefferfläche der kleinen Marker (js/map.js): sichtbarer Punkt in der Mitte */
 .marker-hit { display: grid; place-items: center; }
 .marker-pin, .pin-marker {
@@ -819,6 +842,13 @@ button, input, select, summary, .leaflet-container { touch-action: manipulation;
   background: var(--panel); color: var(--text); border-radius: var(--radius); box-shadow: 0 4px 20px rgba(0, 0, 0, .25);
 }
 .ride-panel[hidden] { display: none; }
+.block-panel {
+  position: absolute; z-index: 1002; top: 12px; left: 50%; transform: translateX(-50%);
+  width: min(360px, calc(100% - 130px)); display: grid; gap: 8px; padding: 10px 14px;
+  background: var(--panel); color: var(--text); border-radius: var(--radius); box-shadow: 0 4px 20px rgba(0, 0, 0, .25);
+}
+.block-panel[hidden] { display: none; }
+.block-panel p { margin: 0; font-weight: 600; }
 .ride-panel:focus { outline: none; }
 .ride-panel:focus-visible { outline: 3px solid var(--accent-text); outline-offset: 2px; }
 .ride-next { display: flex; align-items: center; gap: 12px; }
@@ -939,6 +969,7 @@ html.riding .leaflet-alternatives-pane { display: none; }
   .action-row .ride-start:not([hidden]) { display: block; }
   /* Losfahren: Tafel unter der Statusleiste bzw. Notch */
   .ride-panel { top: calc(env(safe-area-inset-top) + 8px); width: calc(100% - 16px); }
+  .block-panel { top: calc(env(safe-area-inset-top) + 8px); left: 8px; transform: none; width: calc(100% - 72px); }
 }
 
 /* Roadbook drucken (js/app/roadbookView.js): Solange html.print-roadbook gesetzt ist, zeigt der Druck nur die
@@ -1006,13 +1037,13 @@ html.riding .leaflet-alternatives-pane { display: none; }
   .day-tabs button[aria-checked="true"] { forced-color-adjust: none; background: Highlight; color: HighlightText; }
   .day-tabs button.has-warn::after { forced-color-adjust: none; background: CanvasText; }
   .chips button[aria-pressed="true"], #ride-speech[aria-pressed="true"] { outline: 2px solid Highlight; outline-offset: -1px; }
-  .ride-panel { border: 2px solid CanvasText; }
-  path.position-dot, path.position-accuracy, path.position-rejoin, path.position-detour { forced-color-adjust: none; }
+  .ride-panel, .block-panel { border: 2px solid CanvasText; }
+  path.block-area, path.position-dot, path.position-accuracy, path.position-rejoin, path.position-detour { forced-color-adjust: none; }
   .route-list li.current { outline-color: Highlight; }
   .bar > span, .elevation-chart rect { forced-color-adjust: none; }
   /* Marker (Start, Ziel, Stopps usw.) – auf der (ohnehin farbigen) Karte unverändert lassen */
   .marker-pin, .via-pin, .stop-pin, .water-pin, .stay-pin, .search-pin,
-  .pin-marker, .pin-via, .pin-stop, .pin-water, .pin-stay, .cluster-pin, .pin-cluster { forced-color-adjust: none; }
+  .pin-marker, .pin-via, .pin-stop, .pin-water, .pin-stay, .cluster-pin, .pin-cluster, .block-pin, .pin-block { forced-color-adjust: none; }
   .elevation-chart .line { stroke: CanvasText; }
   .elevation-chart .area { fill: Canvas; }
   .elevation-chart .axis { fill: CanvasText; }

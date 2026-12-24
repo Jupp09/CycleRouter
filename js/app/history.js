@@ -14,6 +14,7 @@ import { updateMarkers } from './mapView.js';
 import { abortCalculation, showRoute, clearRoute, replanStops } from './pipeline.js';
 import { applyRouteSettings, syncUi } from './controls.js';
 import { setRoutePoints } from './waypoints.js';
+import { setBlocks } from './blocksView.js';
 
 const LIMIT = 20;
 const undoStack = [], redoStack = []; // Einträge {label, snap}
@@ -23,6 +24,7 @@ function snapshot() {
   const s = state;
   return {
     mode: s.mode, bike: s.bike, traffic: s.traffic, eurovelo: s.eurovelo, avoidFerries: s.avoidFerries, provider: s.provider,
+    blocks: s.blocks,
     distanceKm: s.distanceKm, durationMin: s.durationMin, direction: s.direction, seed: s.seed,
     start: s.start, end: s.end, vias: [...s.vias],
     // Ein Zwischenstopp ohne Route wird beim Verschieben selbst verändert – seine Werte deshalb mitmerken
@@ -36,6 +38,7 @@ function restore(snap) {
   abortCalculation();
   if (!snap.route) clearRoute();
   applyRouteSettings(snap);
+  if (snap.blocks !== state.blocks) setBlocks(snap.blocks);
   snap.vias.forEach((v, i) => Object.assign(v, snap.viaData[i]));
   Object.assign(state, {
     distanceKm: snap.distanceKm, durationMin: snap.durationMin, direction: snap.direction, seed: snap.seed,

@@ -13,7 +13,7 @@ import { announce } from '../announce.js';
 import { state, emit, provider, routeOpts, isLoop, activeVias, originRoute } from './state.js';
 import { $, ui, setStatus } from './dom.js';
 import { map, setMapHandlers, updateMarkers } from './mapView.js';
-import { run, calcAB, abPoints, generate, clearRoute } from './pipeline.js';
+import { run, calcAB, abPoints, generate, clearRoute, recalc } from './pipeline.js';
 import { checkpoint } from './history.js';
 
 // ---------- Start und Ziel ----------
@@ -277,7 +277,18 @@ function rerouteThrough(wps, loop) {
     renderVias();
   }
   const points = state.mode === 'ab' && state.track?.variant ? abPoints() : base;
-  run(signal => route(provider(), points, routeOpts(), signal), { fit: false });
+  return run(signal => route(provider(), points, routeOpts(), signal), { fit: false });
+}
+
+/**
+ * Angezeigte Route über ihre Wegpunkte neu berechnen, ohne die Karte zu bewegen (gesperrte Stellen geändert) – ein
+ * Rundkurs behält so seine Form. Ohne Route (z. B. weil die Sperre keinen Weg ließ) mit Start und Ziel neu versuchen.
+ */
+export function rerouteCurrent() {
+  const r = state.route;
+  if (!r) return state.mode === 'ab' && state.start && state.end ? calcAB() : undefined;
+  // Andere Strecke (fester Weg) bzw. Rundkurs ohne bearbeitbare Wegpunkte (ORS)
+  return state.track?.variant || r.waypoints.length < 2 ? recalc() : rerouteThrough(r.waypoints, isLoop(r));
 }
 
 /**
