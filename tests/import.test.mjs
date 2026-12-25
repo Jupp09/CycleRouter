@@ -145,13 +145,11 @@ export default async function ({ app, page: newPage, check, step, sleep }) {
 
   step('Runde und Datei ohne Höhen – auf die Karte gezogen');
   page = await newPage({ services: true });
-  await page.open(app, { view: BONN, storage: { bike: 'trekking' } });
-  // Viereck mit Punkten etwa alle 270 m, wie aufgezeichnet: Auf den Ecken selbst (Abbiegungen) sitzen keine Stützpunkte
+  await page.open(app, { view: BONN, storage: { bike: 'trekking', supplyInterval: 4 } });
+  // Nur Eckpunkte, wie von Hand geplant: Auf Abbiegungen sitzen keine Stützpunkte, die Lücken füllt fillGaps()
   const corners = [[50.80, 7.00], [50.80, 7.03], [50.82, 7.03], [50.82, 7.00], [50.80, 7.00]];
-  const points = corners.slice(1).flatMap(([la, lo], k) => Array.from({ length: 8 }, (_, i) =>
-    [corners[k][0] + (la - corners[k][0]) * i / 8, corners[k][1] + (lo - corners[k][1]) * i / 8])).concat([corners[0]]);
   const loop = '<gpx><trk><name>Runde</name><trkseg>'
-    + points.map(([la, lo]) => `<trkpt lat="${la}" lon="${lo}"/>`).join('')
+    + corners.map(([la, lo]) => `<trkpt lat="${la}" lon="${lo}"/>`).join('')
     + '</trkseg></trk></gpx>';
   check('Ablegen auf der Karte angenommen', await dropGpx(page, loop, 'runde.gpx'));
   check('Route angezeigt', await page.waitFor(HAS_ROUTE, 10000));
@@ -162,4 +160,14 @@ export default async function ({ app, page: newPage, check, step, sleep }) {
   // Einer je Kilometer. Fände die Suche das Ziel am Start, wären es keine
   check('Stützpunkte über die ganze Runde', round.anchors === Math.floor(round.km), `${round.anchors} auf ${round.km.toFixed(1)} km`);
   check('Ohne Berechnung im Gange', await page.ev(IDLE));
+
+  step('Wenige Punkte: Der Weg bleibt auch mit Stopp');
+  await page.ev(`(async () => { window.__imported = ${STATE}.route.coords; return true; })()`);
+  await departNextWednesday(page);
+  await page.ev(`document.querySelector('#supply-enabled').click(); true`);
+  await sleep(1000);
+  check('Stopps geplant', await page.waitFor(SUPPLY_DONE, 150000));
+  const sparse = await page.ev(KEPT);
+  check('Weg bis auf Abstecher erhalten (≥ 60 % der Punkte)', sparse.stops >= 1 && sparse.share >= 0.6, `${sparse.stops} Stopps, ${Math.round(sparse.share * 100)} %`);
+  await page.shot('4-wenige-punkte');
 }

@@ -5,7 +5,7 @@ import { nogosParam, relevantBlocks } from './blocks.js';
 import { routingNotice } from './notice.js';
 import { computeStats, haversine, formatKm } from '../utils.js';
 import { mergeSegments } from '../surfaces.js';
-import { deriveTurns } from '../routeGeometry.js';
+import { deriveTurns, fillGaps } from '../routeGeometry.js';
 
 export { onRoutingNotice } from './notice.js';
 
@@ -51,8 +51,9 @@ export function withStats(result, waypoints) {
  * @returns {Route}
  */
 export function trackRoute(coords, waypoints, segments = null, ownTurns = []) {
-  if (ownTurns.length) trackTurns.set(coords, ownTurns);
   segments = segments?.length ? segments : [{ from: 0, to: coords.length - 1, surface: 'unknown', waytype: 'other' }];
+  ({ coords, segments, turns: ownTurns } = fillGaps(coords, segments, ownTurns));
+  if (ownTurns.length) trackTurns.set(coords, ownTurns);
   waypoints[0].trackAt = { coords, segments, i: 0 };
   waypoints.at(-1).trackAt = { coords, segments, i: coords.length - 1 };
   const turns = turnsOfTrack(coords);

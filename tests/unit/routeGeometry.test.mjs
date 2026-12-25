@@ -3,8 +3,8 @@
 import { test } from 'node:test';
 import assert from 'node:assert/strict';
 import { legAt, differingShare, insertWaypoints } from '../../js/routeGeometry.js';
-import { route, variantRoute } from '../../js/routing/index.js';
-import { computeStats } from '../../js/utils.js';
+import { route, trackRoute, variantRoute } from '../../js/routing/index.js';
+import { computeStats, haversine } from '../../js/utils.js';
 
 /** @returns {any} */
 const asRoute = (coords, waypoints) => ({ coords, ...computeStats(coords), waypoints, segments: [] });
@@ -99,4 +99,33 @@ test('variantRoute: fester Weg mit den Hinweisen des Diensts, Stopp dazwischen b
   // Stützpunkte bei 28 und 42 (je 1 km); der erste läge auf der Abbiegung 14, also 15
   assert.equal(routed.coords.length, 29 + 1 + 19, 'nur zwischen den zwei Stützpunkten um den Stopp ersetzt');
   assert.deepEqual(routed.turns.map(t => t.cmd), [2, 5], 'Hinweise bleiben, auch die am ersten Kilometer');
+});
+
+test('Importierter Weg mit wenigen Punkten: Ein Stopp ersetzt nur das Stück um sich herum', async () => {
+  const wege = {
+    'nur Ecken': [[50.80, 7.00, 50], [50.80, 7.03, 60], [50.82, 7.03, 70], [50.82, 7.06, 80], [50.84, 7.06, 90], [50.84, 7.09, 100]],
+    'langes gerades Stück': [[50.80, 7.00, 50], [50.80, 7.09, null]],
+  };
+  for (const [name, coords] of Object.entries(wege)) {
+    const requested = [];
+    const provider = {
+      id: `attrappe ${name}`, perLeg: true,
+      route: async ([a, b]) => { requested.push(haversine(a, b)); return { coords: [[a.lat, a.lon, 0], [b.lat, b.lon, 0]], segments: [] }; },
+    };
+    /** @type {any[]} */
+    const segments = coords.slice(1).map((_, i) => ({ from: i, to: i + 1, surface: i % 2 ? 'gravel' : 'paved', waytype: 'road' }));
+    const r = trackRoute(/** @type {any} */ (coords), [at(/** @type {any} */ (coords[0])), at(/** @type {any} */ (coords.at(-1)))], segments);
+    assert.ok(Math.abs(r.distance - computeStats(/** @type {any} */ (coords)).distance) < 5, `${name}: Länge bleibt`);
+    for (const c of coords) assert.ok(r.coords.some(k => k[0] === c[0] && k[1] === c[1] && k[2] === c[2]), `${name}: jeder Punkt bleibt`);
+    for (const [i, s] of r.segments.entries()) {
+      assert.equal(s.surface, segments[i].surface);
+      assert.deepEqual(r.coords[s.to].slice(0, 2), coords[i + 1].slice(0, 2), `${name}: Segmente enden an derselben Stelle`);
+    }
+    const along = r.distance * 0.45, mid = r.coords[r.cum.findIndex(c => c >= along)];
+    const stop = { lat: mid[0] + 0.001, lon: mid[1], stop: {} };
+    const wps = insertWaypoints(r, [{ along, point: stop }]);
+    await route(provider, wps, { bike: 'trekking', traffic: 'normal' }, new AbortController().signal);
+    assert.equal(requested.length, 2, `${name}: nur hin und zurück`);
+    assert.ok(Math.max(...requested) < 1500, `${name}: berechnet wurden ${requested.map(Math.round).join(' + ')} m Luftlinie`);
+  }
 });
