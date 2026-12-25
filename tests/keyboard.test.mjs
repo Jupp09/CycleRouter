@@ -1,16 +1,17 @@
 // Tastatur und Screenreader: Umschalter, Ortssuche (Combobox), Ansagen, Listenzeilen, Marker, Sprunglink,
 // Fokusrahmen, „Meine Routen“ per Tastatur.
-import { BONN, register, saveRoute } from './lib/app.mjs';
+import { BONN, departNextWednesday, register, saveRoute } from './lib/app.mjs';
 
 export const title = 'Tastatur und Screenreader';
 
 export default async function ({ app, page: newPage, check, step, sleep }) {
-  const page = await newPage({ accounts: true, height: 950 });
+  const page = await newPage({ accounts: true, services: true, height: 950 });
   const { ev, waitFor } = page;
   const focused = () => ev(`(() => { const a = document.activeElement; return a ? (a.id || a.className || a.tagName) + '|' + (a.getAttribute('aria-label') || a.textContent.trim().slice(0, 40)) : ''; })()`);
   const spoken = () => ev(`[...document.querySelectorAll('body > .sr-only')].map(e => e.textContent).filter(Boolean).join(' / ')`);
   const tabIndexes = `[...document.querySelectorAll('#bike-switch button')].map(b => b.tabIndex).join(',')`;
-  await page.open(app, { view: BONN, storage: { supplyEnabled: true } });
+  await page.open(app, { view: BONN, storage: { supplyEnabled: true, supplyInterval: 5 } });
+  await departNextWednesday(page); // Werktag mit offenen Läden, unabhängig vom Tag des Testlaufs
 
   step('Umschalter: ein Tab-Stopp je Gruppe, Pfeiltasten wechseln');
   check('Fahrradtyp: nur gewählter Knopf im Tab-Ablauf', await ev(tabIndexes) === '0,-1,-1,-1', await ev(tabIndexes));
@@ -45,7 +46,7 @@ export default async function ({ app, page: newPage, check, step, sleep }) {
 
   step('Route: Ansage, Marker, Listenzeilen, Sprunglink');
   check('Route berechnet', await waitFor(`!document.querySelector('#results').hidden && document.querySelector('#stat-dist').textContent`, 90000));
-  check('Ansage „Route berechnet“', await waitFor(`[...document.querySelectorAll('body > .sr-only')].some(e => e.textContent.startsWith('Route berechnet'))`, 120000), await spoken());
+  check('Ansage „Route berechnet“', await waitFor(`[...document.querySelectorAll('body > .sr-only')].some(e => e.textContent.includes('Route berechnet: '))`, 120000), await spoken());
   const markerNames = await ev(`[...document.querySelectorAll('.leaflet-marker-draggable')].map(m => m.getAttribute('aria-label')).join(' | ')`);
   check('Start-/Zielmarker haben Namen', /Start/.test(markerNames) && /Ziel/.test(markerNames), markerNames);
   check('Karte benannt, mit Bedienhinweis', await ev(`(m => m.getAttribute('aria-label') === 'Karte' && !!document.getElementById(m.getAttribute('aria-describedby'))?.textContent)(document.querySelector('#map'))`));
@@ -53,7 +54,7 @@ export default async function ({ app, page: newPage, check, step, sleep }) {
     await ev(`['.leaflet-control-zoom-in', '.leaflet-control-zoom-out', '.leaflet-control-layers-toggle'].map(s => document.querySelector(s).title).join('|')`));
   check('Start-/Zielmarker mindestens 24 px', await ev(`[...document.querySelectorAll('.leaflet-marker-draggable')].every(m => m.offsetWidth >= 24 && m.offsetHeight >= 24)`));
   check('Alle fokussierbaren Marker benannt',await ev(`[...document.querySelectorAll('.leaflet-marker-icon[tabindex]')].every(m => m.getAttribute('aria-label'))`));
-  if (await ev(`document.querySelectorAll('#stop-list li').length`)) {
+  if (check('Stopp eingeplant', await waitFor(`document.querySelectorAll('#stop-list li').length > 0`, 60000))) {
     await ev(`document.querySelector('#stop-list button.row').focus(); true`);
     check('Stopp-Zeile ist fokussierbar', (await focused()).startsWith('row'), await focused());
     await page.key('Enter');
@@ -63,7 +64,7 @@ export default async function ({ app, page: newPage, check, step, sleep }) {
     await page.key('Escape'); await sleep(400);
     check('Escape schließt das Popup', await ev(`!document.querySelector('.leaflet-popup')`));
     check('Fokus zurück auf der Stopp-Zeile', (await focused()).startsWith('row'), await focused());
-  } else console.log('     (keine Stopps auf dieser Route)');
+  }
   await ev(`document.activeElement.blur(); document.querySelector('.skip-link').focus(); true`);
   check('Sprunglink sichtbar bei Fokus', await ev(`getComputedStyle(document.querySelector('.skip-link')).display !== 'none' && document.querySelector('.skip-link').getBoundingClientRect().top >= 0`));
   await page.key('Enter');

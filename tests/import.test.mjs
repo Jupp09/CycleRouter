@@ -35,7 +35,7 @@ const KEPT = `(async () => { const s = ${STATE}, r = s.route;
 
 export default async function ({ app, page: newPage, check, step, sleep }) {
   step('Vorlage: Rennrad-Route als GPX');
-  let page = await newPage();
+  let page = await newPage({ services: true });
   await page.open(app, { view: BONN, storage: { bike: 'road' } });
   await page.clickMap(50.94, 6.95); await sleep(800);
   await page.clickMap(50.73, 7.10);
@@ -59,7 +59,7 @@ export default async function ({ app, page: newPage, check, step, sleep }) {
     && parsed.empty === 'In der Datei ist keine Strecke.', JSON.stringify([parsed.noXml, parsed.noGpx, parsed.empty]));
 
   step('Öffnen (Fahrrad: Trekking, Modus: Rundkurs)');
-  page = await newPage({ accounts: true, height: 950 });
+  page = await newPage({ accounts: true, services: true, height: 950 });
   await page.open(app, { view: BONN, storage: { bike: 'trekking', mode: 'loop', supplyInterval: 8 } });
   await page.ev(`(async () => { window.__imported = (await import('/js/gpx.js')).parseGpx(${JSON.stringify(src.gpx)}).coords; return true; })()`);
   await openGpx(page, src.gpx);
@@ -129,7 +129,7 @@ export default async function ({ app, page: newPage, check, step, sleep }) {
   check('Weg erhalten', whole.share >= 0.9, `${Math.round(whole.share * 100)} %`);
 
   step('Mehrtagestour auf dem importierten Weg');
-  page = await newPage({ height: 950 });
+  page = await newPage({ services: true, height: 950 });
   await page.open(app, { view: BONN, storage: { bike: 'trekking', stageMaxKm: 12 } });
   await page.ev(`(async () => { window.__imported = (await import('/js/gpx.js')).parseGpx(${JSON.stringify(src.gpx)}).coords; return true; })()`);
   await openGpx(page, src.gpx);
@@ -144,10 +144,14 @@ export default async function ({ app, page: newPage, check, step, sleep }) {
   await page.shot('3-mehrtagestour');
 
   step('Runde und Datei ohne Höhen – auf die Karte gezogen');
-  page = await newPage();
+  page = await newPage({ services: true });
   await page.open(app, { view: BONN, storage: { bike: 'trekking' } });
+  // Viereck mit Punkten etwa alle 270 m, wie aufgezeichnet: Auf den Ecken selbst (Abbiegungen) sitzen keine Stützpunkte
+  const corners = [[50.80, 7.00], [50.80, 7.03], [50.82, 7.03], [50.82, 7.00], [50.80, 7.00]];
+  const points = corners.slice(1).flatMap(([la, lo], k) => Array.from({ length: 8 }, (_, i) =>
+    [corners[k][0] + (la - corners[k][0]) * i / 8, corners[k][1] + (lo - corners[k][1]) * i / 8])).concat([corners[0]]);
   const loop = '<gpx><trk><name>Runde</name><trkseg>'
-    + [[50.80, 7.00], [50.80, 7.03], [50.82, 7.03], [50.82, 7.00], [50.80, 7.00]].map(([la, lo]) => `<trkpt lat="${la}" lon="${lo}"/>`).join('')
+    + points.map(([la, lo]) => `<trkpt lat="${la}" lon="${lo}"/>`).join('')
     + '</trkseg></trk></gpx>';
   check('Ablegen auf der Karte angenommen', await dropGpx(page, loop, 'runde.gpx'));
   check('Route angezeigt', await page.waitFor(HAS_ROUTE, 10000));
@@ -155,7 +159,7 @@ export default async function ({ app, page: newPage, check, step, sleep }) {
     return { mode: s.mode, up: document.querySelector('#stat-up').textContent, km: r.distance / 1000,
       anchors: insertWaypoints(r, []).length - 2, name: document.querySelector('#route-name').value }; })()`);
   check('Runde bleibt A → B, ohne Höhen „–“ statt 0 m', round.mode === 'ab' && round.up === '–' && round.name === 'Runde', JSON.stringify(round));
-  // Stützpunkte liegen auf vorhandenen Punkten: hier die drei Ecken. Fände die Suche das Ziel am Start, wären es keine
-  check('Stützpunkte über die ganze Runde', round.anchors === 3, `${round.anchors} auf ${round.km.toFixed(1)} km`);
+  // Einer je Kilometer. Fände die Suche das Ziel am Start, wären es keine
+  check('Stützpunkte über die ganze Runde', round.anchors === Math.floor(round.km), `${round.anchors} auf ${round.km.toFixed(1)} km`);
   check('Ohne Berechnung im Gange', await page.ev(IDLE));
 }

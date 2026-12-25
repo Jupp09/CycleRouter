@@ -1,4 +1,4 @@
-// Browsertests: npm test [-- name …] [--shots] [--headed]
+// Browsertests: npm test [-- name …] [--shots] [--headed] [--live]
 //
 // Startet einen eigenen Testserver (Port 8765, ohne Datenbank, ohne Datenauszug-Download), dazu Edge/Chrome
 // headless, und führt die Tests tests/*.test.mjs nacheinander aus. Mit Namen nur diese (z. B. `keyboard a11y`).
@@ -6,13 +6,15 @@
 // tests/out/bericht.html die Ergebnisse grafisch (mit Screenshots und dem Verlauf der letzten Läufe, verlauf.json).
 //
 // Die Tests nutzen die echten Dienste (BRouter, Photon, Nominatim, Kartenkacheln) – sie brauchen Internet,
-// dauern ein paar Minuten und können scheitern, wenn brouter.de ausgelastet ist.
+// dauern ein paar Minuten und können scheitern, wenn brouter.de ausgelastet ist. keyboard und import stellen Ortssuche
+// und Orte nach (lib/fakeServices.mjs); --live nimmt auch dort die echten Dienste.
 import { spawn } from 'node:child_process';
 import { readdirSync, mkdirSync, createWriteStream } from 'node:fs';
 import { fileURLToPath, pathToFileURL } from 'node:url';
 import { join } from 'node:path';
 import { launchBrowser, sleep } from './lib/browser.mjs';
 import { createAccountStore } from './lib/fakeAccount.mjs';
+import { attachServices } from './lib/fakeServices.mjs';
 import { writeReport, appendHistory } from './lib/report.mjs';
 
 const DIR = fileURLToPath(new URL('.', import.meta.url));
@@ -97,8 +99,11 @@ for (const file of files) {
     sleep,
     /** Speicher der Konto-Attrappe dieses Tests (z. B. `accounts.feedback`: angenommene Rückmeldungen). */
     accounts,
-    /** Neue Seite (eigener Browser-Kontext). `accounts: true` → Konto-API aus dem gemeinsamen Speicher dieses Tests. */
-    async page({ accounts: withAccounts = false, ...opts } = {}) {
+    /**
+     * Neue Seite (eigener Browser-Kontext). `accounts: true` → Konto-API aus dem gemeinsamen Speicher dieses Tests;
+     * `services: true` → Ortssuche und Orte nachgestellt (lib/fakeServices.mjs), außer mit --live.
+     */
+    async page({ accounts: withAccounts = false, services = false, ...opts } = {}) {
       const shots = flags.has('--shots');
       const p = await browser.newPage({ ...opts, shotDir: shots ? join(OUT, name) : null });
       if (shots) {
@@ -106,6 +111,7 @@ for (const file of files) {
         p.shot = async n => { await shot(n); current().shots.push(`${name}/${n}.png`); };
       }
       if (withAccounts) await accounts.attach(p);
+      if (services && !flags.has('--live')) await attachServices(p);
       pages.push(p);
       return p;
     },
