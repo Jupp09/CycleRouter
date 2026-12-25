@@ -4,7 +4,7 @@
  *
  * Positionen entlang der Route heißen überall `along` (Meter ab Start, vgl. `route.cum`).
  */
-import { approxDist, sampleRoute, indexAtDistance } from './utils.js';
+import { approxDist, haversine, sampleRoute, indexAtDistance } from './utils.js';
 
 /**
  * Position (m) des nächsten Routenpunkts. Bewusst über die ganze Route statt locateOnRoute: Das nimmt den ersten
@@ -136,6 +136,39 @@ function shapeAnchors(r) {
   const start = r.waypoints[0];
   const at = f => { const c = r.coords[indexAtDistance(r, r.distance * f)]; return { lat: c[0], lon: c[1] }; };
   return [start, at(0.25), at(0.5), at(0.75), start]; // gleiches Objekt am Anfang und Ende: bleibt ein Rundkurs
+}
+
+/** Größter Abstand (m) zweier Punkte auf einem festen Weg, siehe fillGaps() */
+const TRACK_GAP = 250;
+
+/**
+ * Lücken eines festen Wegs mit Punkten auf derselben Linie füllen. Von Hand geplante GPX-Dateien haben oft nur an den
+ * Abbiegungen Punkte – dort setzt trackAnchors keine Stützpunkte, und ein Stopp ließe den ganzen Weg neu berechnen.
+ * Indizes von Segmenten und Abbiegehinweisen wandern mit; ohne Lücken bleibt alles, wie es ist.
+ * @param {Coord[]} coords
+ * @param {Segment[]} segments
+ * @param {Turn[]} turns
+ */
+export function fillGaps(coords, segments, turns) {
+  /** @type {Coord[]} */
+  const out = [coords[0]];
+  const index = [0]; // alter → neuer Index
+  for (let i = 1; i < coords.length; i++) {
+    const [a, b] = [coords[i - 1], coords[i]];
+    const n = Math.ceil(haversine({ lat: a[0], lon: a[1] }, { lat: b[0], lon: b[1] }) / TRACK_GAP);
+    const between = (k, t) => a[k] + (b[k] - a[k]) * t;
+    for (let k = 1; k < n; k++) {
+      out.push([between(0, k / n), between(1, k / n), a[2] == null || b[2] == null ? null : between(2, k / n)]);
+    }
+    out.push(b);
+    index.push(out.length - 1);
+  }
+  if (out.length === coords.length) return { coords, segments, turns };
+  return {
+    coords: out,
+    segments: segments.map(s => ({ ...s, from: index[s.from], to: index[s.to] })),
+    turns: turns.map(t => ({ ...t, i: index[t.i] })),
+  };
 }
 
 /** Abstand der Stützpunkte auf einem importierten Weg (m): So weit reicht höchstens der Abstecher zu einem Stopp. */
