@@ -69,7 +69,7 @@ export default async function ({ app, page: newPage, check, step }) {
 
   step('Zu lange Strecke: Rat statt „ausgelastet“');
   // BRouter ausgelastet und Valhalla mit seiner 150-km-Grenze nachgestellt (keine echten Anfragen)
-  const long = await ev(`(async () => {
+  const failing = opts => `(async () => {
     const real = window.fetch;
     window.fetch = async (url, init) => {
       const u = String(url);
@@ -80,9 +80,12 @@ export default async function ({ app, page: newPage, check, step }) {
     try {
       const { route, providers } = await import('/js/routing/index.js');
       await route(providers.brouter, [{ lat: 53.55, lon: 9.99 }, { lat: 48.14, lon: 11.58 }],
-        { bike: 'trekking', traffic: 'normal', eurovelo: 'off', retries: false }, new AbortController().signal);
+        ${JSON.stringify({ bike: 'trekking', traffic: 'normal', eurovelo: 'off', ...opts })}, new AbortController().signal);
       return 'keine Fehlermeldung';
     } catch (e) { return e.message; } finally { window.fetch = real; }
-  })()`);
+  })()`;
+  const long = await ev(failing({}));
   check('Meldung rät zu Zwischenstopps', /zu lang, um sie am Stück zu berechnen \(\d+ km Luftlinie\)/.test(long) && long.includes('Zwischenstopps'), long);
+  const island = await ev(failing({ avoidFerries: true }));
+  check('Mit „Fähren meiden“: nennt die Option statt der Länge', /^Ohne Fähre wurde kein Weg gefunden/.test(island) && island.includes('„Fähren meiden“ ausschalten'), island);
 }
