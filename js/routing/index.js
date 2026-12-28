@@ -26,6 +26,25 @@ const tooLongError = (a, b) => Object.assign(new Error(
   + 'Setze einen oder mehrere Zwischenstopps (etwa alle 200–300 km), dann wird die Route in Teilen berechnet.'), { tooLong: true });
 
 /**
+ * Langes Teilstück, an dem auch der Ausweichdienst scheitert: Die Länge ist nicht immer der Grund.
+ * - „Fähren meiden“ und Ziel auf einer Insel (Bremen → Kopenhagen): BRouter sucht das ganze Festland ab und wird
+ *   abgebrochen, bevor er „no track found“ melden kann. Zwischenstopps helfen dann nicht.
+ * - Eigener Server ausgefallen (`cause.ownDown`, brouter.js): Er hätte die Strecke geschafft, brouter.de nicht.
+ */
+function longLegError(a, b, { avoidFerries }, cause) {
+  const km = `${formatKm(haversine(a, b))} Luftlinie`;
+  if (avoidFerries) {
+    return new Error(`Ohne Fähre wurde kein Weg gefunden (${km}) – liegt ein Punkt auf einer Insel? `
+      + 'Dann unter „Mehr Optionen“ „Fähren meiden“ ausschalten. Sonst helfen Zwischenstopps (etwa alle 200–300 km).');
+  }
+  if (cause.ownDown) {
+    return Object.assign(new Error('Der CycloRouter-Server ist gerade nicht erreichbar oder ausgelastet, und die Ausweichdienste '
+      + `schaffen diese Strecke nicht am Stück (${km}). Versuche es in einer Minute noch einmal oder setze Zwischenstopps.`), { busy: true });
+  }
+  return tooLongError(a, b);
+}
+
+/**
  * Einheitliches Routenergebnis aller Provider:
  * { coords: [[lat, lon, ele]], cum: [m], distance, ascent, descent, waypoints, fallback?, servers? }
  * `fallback`: Name des Ausweichdiensts, falls Teilstücke nicht mit dem gewählten Dienst berechnet wurden.
@@ -241,7 +260,7 @@ async function leg(provider, a, b, opts, signal) {
       value = { ...await shared(fkey, s => fallback.route([a, b], opts, s), signal), fallback: fallback.name };
     } catch (fe) {
       if (fe.name === 'AbortError') throw fe;
-      if (fe.tooLong || haversine(a, b) > FALLBACK_MAX) throw tooLongError(a, b);
+      if (fe.tooLong || haversine(a, b) > FALLBACK_MAX) throw longLegError(a, b, opts, e);
       throw e; // Ausweichdienst geht auch nicht → die ursprüngliche Meldung („BRouter ausgelastet“) zeigen
     }
     cacheSet(fkey, value, FALLBACK_TTL);

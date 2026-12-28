@@ -29,6 +29,13 @@ const OWN = String(new URL('../../api/brouter', import.meta.url));
 const OWN_PAUSE = 60 * 1000;
 
 let ownCheck = null, ownPausedUntil = 0;
+/**
+ * Grund der Pause: eigener Server weg oder voll (true) statt an der Strecke gescheitert (Zeitlimit, Watchdog).
+ * index.js rät bei langen Strecken dann zu einem neuen Versuch, statt nur die Länge zu nennen.
+ */
+let ownDown = false;
+/** Meldungen von server/brouterProxy.mjs (503/429) und von `requestOnce` ohne Verbindung */
+const OWN_DOWN_TEXT = /nicht erreichbar|Warteschlange voll|Zu viele BRouter-Anfragen/i;
 
 /** Ist ein eigener BRouter eingerichtet? Einmal je Sitzung gefragt (geteilt von allen Teilstücken). */
 function ownAvailable() {
@@ -39,6 +46,7 @@ function ownAvailable() {
     .catch(() => { // Server gerade nicht erreichbar → später noch einmal fragen
       ownCheck = null;
       ownPausedUntil = Date.now() + OWN_PAUSE;
+      ownDown = true;
       return false;
     });
   return ownCheck;
@@ -287,7 +295,8 @@ export const brouter = {
 
   /**
    * points: [{lat, lon}, ...] → {coords: [[lat, lon, ele], ...], segments, server}.
-   * Fehler tragen `busy: true`, wenn BRouter ausgelastet bzw. nicht erreichbar war.
+   * Fehler tragen `busy: true`, wenn BRouter ausgelastet bzw. nicht erreichbar war, und `ownDown: true`, wenn
+   * der eigene Server deshalb gar nicht erst rechnen konnte.
    */
   async route(points, { bike, traffic, eurovelo = 'off', avoidFerries = false, retries = true, variant = 0, blocks: allBlocks = [] }, signal) {
     const blocks = relevantBlocks(points, allBlocks);
@@ -331,7 +340,10 @@ export const brouter = {
       }
       if (!r.ok) {
         if (NOT_ROUTABLE.test(r.text)) throw new Error(translateError(r.text, avoidFerries, blocks.length > 0));
-        if (r.busy) ownPausedUntil = Date.now() + OWN_PAUSE;
+        if (r.busy) {
+          ownPausedUntil = Date.now() + OWN_PAUSE;
+          ownDown = OWN_DOWN_TEXT.test(r.text);
+        }
         if (r.status === 404) ownCheck = Promise.resolve(false); // Weg abgeschaltet (BRouter selbst antwortet mit 400)
         // Sonst z. B. fehlende Kartendaten oder ein fehlendes Profil auf dem eigenen Server
         console.info(`Eigener BRouter: ${r.text.trim().slice(0, 120)} – rechne mit brouter.de`);
@@ -341,7 +353,8 @@ export const brouter = {
     }
     r ??= await attempt(PUBLIC, retries);
     const { ok, text, busy } = r;
-    if (!ok) throw Object.assign(new Error(translateError(text, avoidFerries, blocks.length > 0)), { busy });
+    if (!ok) throw Object.assign(new Error(translateError(text, avoidFerries, blocks.length > 0)),
+      { busy, ownDown: ownDown && Date.now() < ownPausedUntil });
 
     const feature = JSON.parse(text).features[0];
     const coords = feature.geometry.coordinates.map(([lon, lat, ele]) => [lat, lon, ele ?? null]);
