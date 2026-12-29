@@ -9,6 +9,7 @@ import { segmentsFor } from '../surfaces.js';
 import { approxDist, indexAtDistance } from '../utils.js';
 import { state, isLoop, activeVias, activeBreakdown, selectedStage } from './state.js';
 import { $ } from './dom.js';
+import { sheetCovered } from './sheetView.js';
 
 const handlers = { onClick: null, onMarkerDrag: null, onRouteDragStart: null, onRouteDrag: null };
 
@@ -49,6 +50,10 @@ export const map = createMap($('#map'), {
   onRouteHover: routeHover,
   onRouteDragStart: point => handlers.onRouteDragStart?.(point) ?? null,
   onRouteDrag: (grab, drop) => handlers.onRouteDrag?.(grab, drop),
+  onFitRoute: () => {
+    const coords = drawDayFocus() || state.route?.coords; // Tagesauswahl: nur dieser Tag
+    if (coords?.length) map.fitRoute(coords, { bottom: sheetCovered() });
+  },
 });
 // Die Kartenhöhe ändert sich auch ohne Fenster-Änderung (Handy: größer, sobald eine Route da ist; CSS) –
 // Leaflet kennt sonst nur die alte Größe und lässt Kacheln grau

@@ -187,6 +187,15 @@ async function iphone({ app, page: newPage, check, step, sleep }) {
   check('Griff ist ein Knopf mit Namen und Zustand', states[0].expanded === 'true' && states[0].label === 'Panel verkleinern' && states[1].expanded === 'false'
     && states[1].label === 'Panel vergrößern' && states[1].top >= 852 - 152 - 64, JSON.stringify(states[1])); // im Browser um Safaris Leiste höher
 
+  step('iPhone: Stufen direkt wählen, Kopfzeile als Karte');
+  const steps = [];
+  for (const v of ['full', 'peek', 'half']) { await ev(`document.querySelector('#sheet-steps [data-value=${v}]').click(); true`); await sleep(400);
+    steps.push(await ev(`(() => { const p = document.querySelector('#panel'), head = document.querySelector('.brand').getBoundingClientRect();
+      return { state: p.dataset.sheet, checked: document.querySelector('#sheet-steps [aria-checked=true]').dataset.value, free: p.getBoundingClientRect().top >= head.bottom,
+        controls: document.querySelector('.leaflet-control-zoom').getBoundingClientRect().top >= head.bottom }; })()`)); }
+  check('Kurz/Halb/Voll wählt die Stufe', steps.every((x, i) => x.state === ['full', 'peek', 'half'][i] && x.checked === x.state), JSON.stringify(steps));
+  check('Kopfzeile verdeckt weder das volle Blatt noch die Kartenknöpfe', steps.every(x => x.free && x.controls), JSON.stringify(steps));
+
   step('iPhone: „Route erstellen“ bleibt sichtbar');
   // Im Testbrowser gilt die Browser-Ansicht (display-mode: browser): unten 64 px für Safaris schwebende Leiste
   await ev(`document.querySelector('#mode-tabs [data-mode=distance]').click(); true`); await sleep(400);

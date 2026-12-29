@@ -18,8 +18,8 @@ export default async function ({ app, page: newPage, check, step }) {
   check('BRouter liefert Abbiegehinweise (timode=1)', turns.n > 3 && turns.valid, JSON.stringify(turns));
 
   step('Export');
-  check('„Weitere Formate“ unter „GPX exportieren“, als leiser Link', await ev(`(() => { const b = document.querySelector('#btn-export');
-    return !!b && b.classList.contains('link-btn') && !!(document.querySelector('#btn-gpx').compareDocumentPosition(b) & Node.DOCUMENT_POSITION_FOLLOWING); })()`));
+  check('„Weitere Formate“ im Ergebnis, als leiser Link neben der festen Leiste mit „GPX exportieren“', await ev(`(() => { const b = document.querySelector('#btn-export');
+    return !!b && b.classList.contains('link-btn') && !!b.closest('#results') && !!document.querySelector('#sheet-actions #btn-gpx'); })()`));
   await ev(`window.__dl = []; window.__blobs = new Map();
     const create = URL.createObjectURL; URL.createObjectURL = b => { const u = create(b); window.__blobs.set(u, b); return u; };
     HTMLAnchorElement.prototype.click = function () { if (this.download) window.__dl.push({ name: this.download, blob: window.__blobs.get(this.href) }); };

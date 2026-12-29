@@ -529,18 +529,14 @@ function hideStay(night) {
 }
 
 /**
- * Handy: die Hauptaktionen unten am Blatt (#sheet-actions) – GPX und, solange angeboten, die Mehrtagestour, dann
- * als Hauptaktion. Sie lösen die Knöpfe im Ergebnis aus; Beschriftung von dort („GPX teilen“ je nach Gerät).
+ * Hauptaktionen fest am unteren Rand (#sheet-actions): GPX und Roadbook, am Handy dazu „Losfahren“ bzw., solange
+ * angeboten, die Mehrtagestour, dann als Hauptaktion. Diese beiden lösen die Knöpfe im Ergebnis aus.
  */
 function syncSheetActions(offer) {
   $('#sheet-actions').hidden = !state.route;
-  const gpx = $('#btn-sheet-gpx');
-  gpx.textContent = $('#btn-gpx').textContent;
-  gpx.className = offer ? '' : 'primary';
   $('#btn-sheet-multiday').hidden = !offer;
   syncRideButtons(); // „Losfahren“ steht dort nur ohne das Angebot der Mehrtagestour
 }
-$('#btn-sheet-gpx').addEventListener('click', () => $('#btn-gpx').click());
 $('#btn-sheet-multiday').addEventListener('click', () => {
   $('#btn-multiday').click();
   setSheet('full'); // die Tage und Unterkünfte erscheinen im Ergebnis

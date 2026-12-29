@@ -6,7 +6,7 @@ export const title = 'Roadbook drucken';
 
 const NO_DIALOG = `window.print = () => { window.__printed = (window.__printed || 0) + 1; }; true`;
 const BOOK = `(() => { const b = document.querySelector('#roadbook'), all = s => [...b.querySelectorAll(s)];
-  return { title: b.querySelector('h1')?.textContent, facts: b.querySelector('header .rb-facts')?.textContent,
+  return { title: b.querySelector('h1')?.textContent, facts: b.querySelector('header .rb-facts')?.textContent, figures: all('header .rb-figures > div').map(d => d.textContent).join(' '),
     days: all('.rb-day h2').map(h => h.textContent), heads: all('table th').map(th => th.textContent).slice(0, 5),
     rows: all('.rb-day').map(d => [...d.querySelectorAll('table tr')].slice(1).map(tr => [...tr.children].map(td => td.textContent))),
     stays: all('.rb-stay').map(s => s.textContent), times: all('.rb-day').map(d => d.children[2]?.textContent),
@@ -38,7 +38,8 @@ export default async function ({ app, page: newPage, check, step, sleep }) {
   await page.ev(`document.querySelector('#btn-roadbook').click(); true`); await sleep(300);
   let book = await page.ev(BOOK);
   check('Druckdialog einmal aufgerufen, am Bildschirm unsichtbar', book.printed === 1 && book.screen === 'none', JSON.stringify([book.printed, book.screen]));
-  check('Kopf: Name und Kennzahlen', book.title === 'Köln–Bonn am Rhein' && /^Trekking · [\d,]+ km · \d+ m Anstieg · Fahrzeit ca\. .+ · Mi\.?, \d\d\.\d\d\.$/.test(book.facts), book.facts);
+  check('Kopf: Name und Kennzahlen', book.title === 'Köln–Bonn am Rhein' && /^Trekking \(\d+ km\/h\) · Mi\.?, \d\d\.\d\d\.$/.test(book.facts)
+    && /^Distanz[\d,]+ km Anstieg\d+ m Fahrzeit ca\..+$/.test(book.figures), `${book.facts} | ${book.figures}`);
   check('Ein Tag mit Datum', book.days.length === 1 && /^Tag 1 · Mi\.?, \d\d\.\d\d\.$/.test(book.days[0]), book.days.join());
   check('Abfahrt und Ankunft', /^Abfahrt 09:00 · Ankunft ca\. \d\d:\d\d \(mit Pausen an den Stopps\)$/.test(book.times[0]), book.times[0]);
   check('Tabellenkopf', book.heads.join('|') === 'km|Ankunft|Art|Name|Öffnungszeiten / Hinweis', book.heads.join('|'));

@@ -146,7 +146,8 @@ export function addVia(point, { label = '', icon = null, food = false } = {}) {
   run(signal => route(provider(), wps, routeOpts(), signal), { fit: false });
 }
 
-function removeVia(i) {
+/** Zwischenstopp `i` (Index in state.vias) entfernen – im Formular und in der eingeklappten Zusammenfassung. */
+export function removeVia(i) {
   checkpoint('Zwischenstopp entfernt');
   state.vias.splice(i, 1);
   renderVias();
@@ -203,6 +204,7 @@ function renderVias() {
     if (via.lat == null) requestAnimationFrame(() => input.focus());
     return row;
   }));
+  emit('vias');
 }
 
 // Neue, noch leere Zeile – erst wenn die vorige ausgefüllt ist

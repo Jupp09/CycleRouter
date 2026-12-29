@@ -15,7 +15,7 @@ export default async function ({ app, page: newPage, check, step, sleep }) {
   // Kopfzeile mit Symbolknöpfen, Routing-Optionen zugeklappt
   const head = await ev(`({ tools: [...document.querySelectorAll('.brand-tools button')].map(b => b.getAttribute('aria-label')),
     more: document.querySelector('#more-options').open, inMore: ['#eurovelo', '#provider'].every(s => document.querySelector(s).closest('#more-options')),
-    oneRow: (() => { const t = [...document.querySelectorAll('.brand > *')].map(e => Math.round(e.getBoundingClientRect().top)); return Math.max(...t) - Math.min(...t) < 12; })() })`);
+    oneRow: (() => { const t = [...document.querySelectorAll('.brand > *')].map(e => { const r = e.getBoundingClientRect(); return Math.round(r.top + r.height / 2); }); return Math.max(...t) - Math.min(...t) < 4; })() })`);
   check('Kopfzeile: Rückgängig, Wiederholen, GPX öffnen, Einstellungen als Symbole in einer Zeile',
     head.tools.join('|') === 'Rückgängig|Wiederholen|GPX-Datei öffnen|Einstellungen' && head.oneRow, JSON.stringify(head));
   check('„Mehr Optionen“ zugeklappt, EuroVelo und Routing-Dienst darin', !head.more && head.inMore);
@@ -52,14 +52,13 @@ export default async function ({ app, page: newPage, check, step, sleep }) {
     const dayCheck = !!document.querySelector('.stats + .day-check > #daylight');
     const more = [...document.querySelectorAll('details.more')];
     const block = document.querySelector('.route-actions');
-    const order = [...block.querySelectorAll('h2, input, button')].filter(e => !e.closest('[hidden]')).map(e => e.id || e.tagName);
+    const order = [...block.querySelectorAll('h2, input, button')].filter(e => e.getClientRects().length).map(e => e.id || e.tagName);
     const rowTop = id => document.getElementById(id).getBoundingClientRect().top;
     const fits = [...document.querySelectorAll('.stats > div')].every(d => d.scrollWidth <= d.clientWidth + 1);
     return { tiles, facts, icon, dayCheck, fits, more: more.length, closed: more.every(d => !d.open), order,
-      // Link und Roadbook nebeneinander und gleich breit, „Route löschen“ darunter
-      pair: Math.abs(rowTop('btn-share-link') - rowTop('btn-roadbook')) < 2
-        && Math.abs(document.getElementById('btn-share-link').offsetWidth - document.getElementById('btn-roadbook').offsetWidth) < 2,
-      clearBelow: rowTop('btn-clear') > rowTop('btn-roadbook'),
+      // Ohne Konto der Link über die ganze Breite, „Route löschen“ darunter
+      wide: Math.abs(document.getElementById('btn-share-link').offsetWidth - document.getElementById('route-name').offsetWidth) < 2,
+      clearBelow: rowTop('btn-clear') > rowTop('btn-share-link'),
       // Ohne Konto (Testserver ohne Datenbank) kein „Route speichern“ – auch nicht durch eine display-Regel trotz hidden
       saveShown: document.querySelector('#btn-save-route').getClientRects().length > 0,
       updown: document.querySelector('#stat-up').textContent + ' | ' + document.querySelector('#stat-down').textContent };
@@ -69,15 +68,15 @@ export default async function ({ app, page: newPage, check, step, sleep }) {
   check('Hinweise als Liste mit Symbol', ['eurovelo-share', 'routing-fallback', 'station-hint', 'weather'].every(id => layout.facts.includes(id)), layout.facts.join(', '));
   check('Tageslicht direkt unter den Kacheln, mit Symbol', layout.dayCheck && /☀/.test(layout.icon), layout.icon);
   check('Erklärtexte eingeklappt', layout.more >= 2 && layout.closed, String(layout.more));
-  check('Block „Route weiterverwenden“: Name, Link und Roadbook gleich breit nebeneinander, „Route löschen“ darunter',
-    layout.order.join(',') === 'h-route-actions,route-name,btn-share-link,btn-roadbook,btn-clear' && layout.pair && layout.clearBelow,
-    `${layout.order.join(',')} – nebeneinander ${layout.pair}, Löschen darunter ${layout.clearBelow}`);
+  check('Block „Route weiterverwenden“: Name, Link über die ganze Breite, „Route löschen“ darunter',
+    layout.order.join(',') === 'h-route-actions,route-name,btn-share-link,btn-clear' && layout.wide && layout.clearBelow,
+    `${layout.order.join(',')} – volle Breite ${layout.wide}, Löschen darunter ${layout.clearBelow}`);
   check('Ohne Konto kein „Route speichern“', !layout.saveShown);
   // Eingaben eingeklappt, Zusammenfassung mit „Ändern“; Stopps an einer Stelle
-  const plan = `({ hidden: document.querySelector('#plan').hidden, summary: document.querySelector('#plan-summary').hidden ? null : document.querySelector('#plan-summary-text').textContent,
+  const plan = `({ hidden: document.querySelector('#plan').hidden, summary: document.querySelector('#plan-summary').hidden ? null : document.querySelector('#plan-summary-text').textContent, meta: document.querySelector('#plan-summary-meta').textContent,
     button: document.querySelector('#btn-plan-edit').textContent, expanded: document.querySelector('#btn-plan-edit').getAttribute('aria-expanded') })`;
   let pl = await ev(plan);
-  check('Nach dem Berechnen eingeklappt: eine Zeile mit Start, Ziel und Fahrrad', pl.hidden && /^A → B · .+ → .+ · Trekking$/.test(pl.summary || '') && pl.button === 'Ändern' && pl.expanded === 'false', JSON.stringify(pl));
+  check('Nach dem Berechnen eingeklappt: Karte mit Fahrrad, Tempo, Start und Ziel', pl.hidden && /^.+ → .+$/.test(pl.summary || '') && /^Trekking · \d+ km\/h$/.test(pl.meta) && pl.button === 'Ändern' && pl.expanded === 'false', JSON.stringify(pl));
   await ev(`document.querySelector('#btn-plan-edit').click(); true`);
   pl = await ev(plan);
   check('„Ändern“ klappt auf', !pl.hidden && pl.button === 'Einklappen' && pl.expanded === 'true', JSON.stringify(pl));
@@ -86,8 +85,22 @@ export default async function ({ app, page: newPage, check, step, sleep }) {
   const stopsSection = await ev(`(() => { const s = document.querySelector('.stops-section');
     return ['#supply-enabled', '#stops', '#water', '#along-chips'].every(sel => s.contains(document.querySelector(sel))) && s.querySelector('h2').textContent; })()`);
   check('„Stopps unterwegs“: Verpflegung, Stoppliste, Trinkwasser und „Entlang der Route“ zusammen', stopsSection === 'Stopps unterwegs', String(stopsSection));
-  check('GPX-Export direkt unter Kacheln und Tageslicht, ohne Mehrtagestour-Angebot als Hauptaktion', await ev(`document.querySelector('.day-check').nextElementSibling?.id === 'btn-gpx'
-    && document.querySelector('#btn-gpx').classList.contains('primary')`));
+  const bar = await ev(`(() => { const gpx = document.querySelector('#btn-gpx').getBoundingClientRect(), book = document.querySelector('#btn-roadbook').getBoundingClientRect(),
+    bar = document.querySelector('#sheet-actions').getBoundingClientRect(), panel = document.querySelector('#panel'), top = panel.scrollTop;
+    panel.scrollTop = 1e6; const end = document.querySelector('#sheet-actions').getBoundingClientRect(); panel.scrollTop = top;
+    return { primary: document.querySelector('#btn-gpx').classList.contains('primary'), row: Math.abs(gpx.top - book.top) < 2, bottom: Math.round(bar.bottom), end: Math.round(end.bottom),
+      height: innerHeight, page: document.documentElement.scrollHeight }; })()`);
+  check('GPX (Hauptaktion) und Roadbook fest am unteren Rand, auch ganz nach unten gescrollt', bar.primary && bar.row && Math.abs(bar.bottom - bar.height) <= 1 && Math.abs(bar.end - bar.height) <= 1, JSON.stringify(bar));
+  check('Die Seite selbst scrollt nicht, nur das Panel', bar.page <= bar.height, JSON.stringify(bar));
+  check('Schrift Roboto geladen (vom eigenen Server)', await ev(`document.fonts.check('16px Roboto') && [...document.fonts].some(f => f.family === 'Roboto' && f.status === 'loaded')`));
+  check('Höhenprofil: Kopfzeile mit Min. und Max.', /^Min\. [\d.]+ m · Max\. [\d.]+ m$/.test(await text('#elevation-range')), await text('#elevation-range'));
+  // „Ganze Route zeigen“: nach dem Verschieben der Karte liegt die Route wieder ganz im Bild
+  const inView = `(() => { const r = document.querySelector('#map path.route-hit').getBoundingClientRect(), m = document.querySelector('#map').getBoundingClientRect();
+    return r.left >= m.left && r.right <= m.right && r.top >= m.top && r.bottom <= m.bottom; })()`;
+  await ev(`(() => { for (let i = 0; i < 3; i++) document.querySelector('.leaflet-control-zoom-in').click(); return true; })()`); await sleep(900);
+  const zoomed = await ev(inView);
+  await ev(`document.querySelector('.map-fit button').click(); true`); await sleep(900);
+  check('„Ganze Route zeigen“ holt die Route zurück ins Bild', !zoomed && await ev(inView), String(zoomed));
   await page.shot('1-ergebnis');
   await ev(`document.querySelector('.route-actions').scrollIntoView({ block: 'end' }); true`); await sleep(200);
   await page.shot('2-aktionen');

@@ -18,7 +18,7 @@ import { daylightNote } from '../sun.js';
 import { findClimbs, hasElevation } from '../climbs.js';
 import { profileSvg } from '../elevation.js';
 import { locateOnRoute } from '../routeGeometry.js';
-import { indexAtDistance, formatKm, formatM, formatDuration, formatClock, formatDayDate, formatDate, formatNumber, kmValue } from '../utils.js';
+import { indexAtDistance, averageSpeed, formatKm, formatM, formatDuration, formatClock, formatDayDate, formatDate, formatNumber, kmValue } from '../utils.js';
 import { account } from '../account.js';
 import { isTrackRoute } from './linkView.js';
 import { state, departureDate, departureFixed, BIKE_LABELS, on } from './state.js';
@@ -139,12 +139,21 @@ function buildRoadbook(box = $('#roadbook'), top = 1) {
   // ein Pixel ist und die Achsenschrift nicht auf ein paar Pixel schrumpft
   const profileWidth = top === 1 ? 680 : Math.max(300, Math.min(680, window.innerWidth - 48));
 
-  const header = el('header');
-  header.append(el(`h${top}`, gpxName()));
+  const header = el('header'), head = el('div', '', 'rb-head'), title = el('div');
+  title.append(el('p', 'CycloRouter · Roadbook', 'rb-eyebrow'), el(`h${top}`, gpxName()));
   const period = !fixed ? '' : stats.length > 1 ? `${formatDayDate(times[0].start)} – ${formatDayDate(times.at(-1).start)}` : formatDayDate(times[0].start);
-  header.append(el('p', [BIKE_LABELS[state.bike], formatKm(r.distance), `${formatM(r.ascent)} Anstieg`,
-    `Fahrzeit ca. ${formatDuration(stats.reduce((sum, s) => sum + s.time, 0))}`, stats.length > 1 ? `${stats.length} Tage` : '', period]
+  title.append(el('p', [`${BIKE_LABELS[state.bike]} (${averageSpeed(state.bike)} km/h)`, stats.length > 1 ? `${stats.length} Tage` : '', period]
     .filter(Boolean).join(' · '), 'rb-facts'));
+  // Kennzahlen der ganzen Route groß neben dem Titel
+  const figures = el('dl', '', 'rb-figures');
+  for (const [k, v] of [['Distanz', formatKm(r.distance)], ['Anstieg', formatM(r.ascent)],
+    ['Fahrzeit ca.', formatDuration(stats.reduce((sum, s) => sum + s.time, 0))]]) {
+    const pair = el('div');
+    pair.append(el('dt', k), el('dd', v));
+    figures.append(pair);
+  }
+  head.append(title, figures);
+  header.append(head);
   if (r.dwellMin && r.stops?.length) header.append(el('p', `Ankunftszeiten inkl. ${r.dwellMin} min Pause je Stopp.`, 'rb-muted'));
   if (hasElevation(r)) header.append(el('p', 'Höhenprofile: Fläche nach Steigung gefärbt, je steiler, desto dichter schraffiert.', 'rb-muted'));
 
@@ -167,7 +176,7 @@ window.addEventListener('afterprint', () => root.classList.remove('print-roadboo
 const standalone = navigator.standalone === true;
 const button = $('#btn-roadbook'), dialog = $('#roadbook-dialog'), view = $('#roadbook-view');
 if (standalone) {
-  button.textContent = 'Roadbook anzeigen'; // sonst „Roadbook“ (index.html)
+  $('#btn-roadbook-label').textContent = 'Roadbook anzeigen'; // sonst „Roadbook“ (index.html)
   button.title = 'Übersicht: je Tag Zeiten, Stopps mit Öffnungszeiten und Unterkunft – drucken lässt sie sich in Safari';
 }
 dialog.addEventListener('close', () => view.replaceChildren());

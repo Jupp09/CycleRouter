@@ -20,7 +20,7 @@ import { setSheet } from './sheetView.js';
 
 on('route', r => {
   const summary = $('#route-summary');
-  map.showLegend(!!r);
+  map.showRouteControls(!!r);
   if (!r) {
     elevation.hide();
     ui.results.hidden = true;
@@ -262,7 +262,7 @@ function renderBreakdown() {
     const dot = document.createElement('i');
     dot.style.setProperty('--c', it.color);
     if (it.dash) dot.className = it.dash;
-    li.append(dot, span('', it.label), span('km', formatKm(it.distance)), span('pct', `${Math.round(it.share * 100)} %`));
+    li.append(dot, span('', it.label), span('km', formatKm(it.distance)), span('pct', `(${Math.round(it.share * 100)} %)`));
     return li;
   }));
 

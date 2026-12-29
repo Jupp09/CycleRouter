@@ -44,12 +44,13 @@ export default async function ({ app, page: newPage, check, step, sleep }) {
     JSON.stringify(await page.ev(STORE)));
   let store = await page.ev(STORE);
   check('Nutzer und Liste gemerkt', store.user === 'offline_test' && store.keys.includes('list') && store.keys.includes('user'), store.keys.join());
-  // Eine der beiden wieder vergessen: Sie darf sich ohne Netz nicht öffnen lassen
+  // Eine der beiden wieder vergessen: Sie darf sich ohne Netz nicht öffnen lassen. Erst das Netz trennen: Beim
+  // Umschalten gleicht die App das Konto noch einmal ab und würde die fehlende Route sonst gleich wieder merken
+  await page.setOffline(true); await sleep(500);
   const forgotten = await page.ev(`(async () => { const { offlineDelete, offlineGet } = await import('/js/offlineStore.js');
     const list = (await offlineGet('list')).routes; const r = list.find(x => x.name === 'Köln–Wesseling'); await offlineDelete('route:' + r.id); return r.name; })()`);
 
   step('Neu laden ohne Netz');
-  await page.setOffline(true);
   await page.reload();
   check('App startet aus dem gemerkten Stand', await page.waitFor(`!!document.querySelector('#map .leaflet-container, #map.leaflet-container') && !!document.querySelector('#bike-switch [aria-checked=true]')`, 20000));
   check('„Meine Routen“ mit Offline-Hinweis', await page.waitFor(`!document.querySelector('#my-routes').hidden && !document.querySelector('#my-routes-offline').hidden`, 20000));

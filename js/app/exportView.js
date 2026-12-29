@@ -48,7 +48,7 @@ function setupGpxButton() {
   const btn = $('#btn-gpx');
   const hint = $('#gpx-hint');
   if (shareSupported) {
-    btn.textContent = 'GPX teilen';
+    $('#btn-gpx-label').textContent = 'GPX teilen';
     btn.title = 'Über das Teilen-Menü an eine App senden, z. B. Komoot';
     hint.hidden = false;
     hint.replaceChildren('An eine Navigations-App senden (z. B. Komoot) oder ', linkButton('als Datei speichern', download), '.');
@@ -142,7 +142,7 @@ function renderExport() {
   }
   for (const b of formatGroup.querySelectorAll('button')) b.setAttribute('aria-checked', String(b.dataset.value === choice.format));
   const name = { gpx: 'GPX', fit: 'FIT' }[choice.format];
-  $('#export-go').textContent = roadbook ? $('#btn-roadbook').textContent
+  $('#export-go').textContent = roadbook ? $('#btn-roadbook-label').textContent
     : choice.scope === 'days' ? `${n} ${name}-Dateien ${shareSupported ? 'teilen' : 'herunterladen'}`
     : `${choice.scope === 'day' ? `Tag ${choice.day} als ` : ''}${name} ${shareSupported ? 'teilen' : 'herunterladen'}`;
   $('#export-hint').textContent = {

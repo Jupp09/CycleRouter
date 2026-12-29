@@ -1,24 +1,30 @@
 /**
  * Handy: Die Karte füllt den Bildschirm, das Panel liegt als Blatt darüber und rastet in drei Stufen ein –
- * „Kurz“ (Griff, Kennzahlen bzw. Kopfzeile), „Halb“ (Start/Ziel und Fahrrad ohne Scrollen) und „Voll“. Der Griff
- * ist ein Knopf, der die Stufen durchschaltet (Tastatur, Screenreader); dazu lässt sich das Blatt ziehen (unten).
+ * „Kurz“ (Griff und Kennzahlen), „Halb“ (Start/Ziel und Fahrrad ohne Scrollen) und „Voll“. Der Griff
+ * ist ein Knopf, der die Stufen durchschaltet (Tastatur, Screenreader); dazu lässt sich das Blatt ziehen (unten), und
+ * in „Halb“ und „Voll“ wählt der Umschalter #sheet-steps die Stufe direkt.
  *
  * Die Stufe steht als `data-sheet` am Panel, die sichtbare Höhe als CSS-Variable `--sheet-visible` – das ist die
  * echte Höhe des Blatts (nicht verschoben), so endet es immer am Bildschirmrand und der Inhalt scrollt darin. `--map-covered` ist, was davon die Karte unten verdeckt – in Stufe „Kurz“
  * samt Höhenprofil darüber; danach richten sich Leaflets untere Bedienelemente (Maßstab, Quellenangabe) und das
- * Einpassen der Route (sheetCovered). Am Rechner (über 800 px Breite) ist das alles aus.
+ * Einpassen der Route (sheetCovered). Oben liegt die Kopfzeile als Karte auf der Landkarte: `--map-top` ist, was sie
+ * verdeckt (Leaflets obere Bedienelemente, Einpassen, Popups), und das volle Blatt endet darunter. Am Rechner (über 800 px Breite) ist das alles aus.
  */
 import { on } from './state.js';
 import { $ } from './dom.js';
 
-const panel = $('#panel'), handle = $('#sheet-handle');
+const panel = $('#panel'), handle = $('#sheet-handle'), brand = $('.brand'), bar = $('#sheet-bar');
 const phone = window.matchMedia('(max-width: 800px)');
-/** Sichtbare Höhe in Stufe „Kurz“ (px): Griff und eine Zeile Kennzahlen bzw. die Kopfzeile. */
+/** Sichtbare Höhe in Stufe „Kurz“ (px): Griff und eine Zeile Kennzahlen. */
 const PEEK = 150;
-/** Abstand des vollen Blatts zum oberen Rand (px) – ein Streifen Karte bleibt sichtbar. */
-const TOP_GAP = 48;
+/** Von der Kopfzeile oben verdeckt samt Abstand (px); während „Losfahren“ ist sie ausgeblendet, dann gilt der letzte Wert. */
+let topCovered = 48;
+function measureTop() {
+  const box = brand.getBoundingClientRect();
+  if (box.height) topCovered = Math.round(box.bottom) + 8;
+}
 /** Höhe des Höhenprofils auf dem Handy (style.css). */
-const PROFILE = 120;
+const PROFILE = 136;
 const NEXT = { peek: 'half', half: 'full', full: 'peek' };
 
 let current = 'half';
@@ -50,7 +56,7 @@ function measureBrowserBar() {
 }
 // „Kurz“ um die Browser-Leiste höher, sonst läge die Kennzahlen-Zeile darunter. „Halb“: 60 %, damit Start und Ziel
 // samt Hinweis ohne Scrollen zu sehen sind (iPhone 393 × 852 im Browser; 55 % schnitten das Ziel-Feld ab)
-const visible = state => (state === 'full' ? window.innerHeight - TOP_GAP : state === 'half' ? Math.round(window.innerHeight * 0.6) : PEEK + browserBar());
+const visible = state => (state === 'full' ? window.innerHeight - topCovered : state === 'half' ? Math.round(window.innerHeight * 0.6) : PEEK + browserBar());
 
 /** Stufe setzen: 'peek' | 'half' | 'full' (am Rechner ohne Wirkung). */
 export function setSheet(state) {
@@ -80,8 +86,11 @@ function apply() {
     panel.removeAttribute('data-sheet');
     root.removeProperty('--sheet-visible');
     root.removeProperty('--map-covered');
+    root.removeProperty('--map-top');
     return;
   }
+  measureTop();
+  root.setProperty('--map-top', `${topCovered}px`);
   const height = visible(current);
   panel.dataset.sheet = current;
   root.setProperty('--sheet-visible', `${height}px`);
@@ -89,7 +98,16 @@ function apply() {
   root.setProperty('--map-covered', `${height + profile}px`);
   handle.setAttribute('aria-expanded', String(current === 'full'));
   handle.setAttribute('aria-label', current === 'full' ? 'Panel verkleinern' : 'Panel vergrößern');
+  for (const b of bar.querySelectorAll('[role="radio"]')) b.setAttribute('aria-checked', String(b.dataset.value === current));
 }
+
+$('#sheet-steps').addEventListener('click', e => {
+  const value = e.target.closest('button')?.dataset.value;
+  if (!value) return;
+  // In „Kurz“ ist der Umschalter ausgeblendet – der Fokus geht an den Griff statt verloren
+  if (value === 'peek' && bar.contains(document.activeElement)) handle.focus({ preventScroll: true });
+  setSheet(value);
+});
 
 // Ein Tippen auf den Griff schaltet weiter – außer es war das Ende eines Ziehens
 let dragged = false;
@@ -99,7 +117,7 @@ handle.addEventListener('click', () => {
 });
 
 // ---------- Ziehen ----------
-// Am Griff und an der Kennzahlen-Zeile (nicht an deren Knopf): Das Blatt folgt dem Finger, beim Loslassen rastet
+// Am Griff, an der Kennzahlen-Zeile und der Zeile mit dem Umschalter (nicht an deren Knöpfen): Das Blatt folgt dem Finger, beim Loslassen rastet
 // es ein – nach schnellem Wischen eine Stufe in Wischrichtung, sonst auf der nächstgelegenen Stufe. Nur diese
 // Flächen haben touch-action: none; Karte und Inhalt des Blatts scrollen wie gewohnt.
 const FLICK = 0.5;   // px/ms: ab dieser Geschwindigkeit zählt die Richtung, nicht die Lage
@@ -145,7 +163,7 @@ function endDrag(e) {
   setSheet(target);
 }
 
-for (const el of [handle, $('#route-summary')]) {
+for (const el of [handle, bar, $('#route-summary')]) {
   el.addEventListener('pointerdown', startDrag);
   el.addEventListener('pointermove', moveDrag);
   el.addEventListener('pointerup', endDrag);
@@ -154,7 +172,7 @@ for (const el of [handle, $('#route-summary')]) {
 
 // Ein Feld oder Knopf, der per Tastatur den Fokus bekommt, läge sonst unter dem Bildschirmrand
 panel.addEventListener('focusin', e => {
-  if (phone.matches && current !== 'full' && e.target !== handle && !e.target.closest('.route-summary')) setSheet('full');
+  if (phone.matches && current !== 'full' && e.target !== handle && !e.target.closest('.route-summary, .sheet-bar')) setSheet('full');
 });
 
 /**

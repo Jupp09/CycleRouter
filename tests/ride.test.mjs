@@ -88,7 +88,8 @@ export default async function ({ app, page: newPage, check, step }) {
     && (await ev(`window.__said`)).includes('Zurück auf der Route'));
 
   step('Karte mitführen');
-  const box = await ev(`(() => { const r = document.querySelector('#map').getBoundingClientRect(); return { x: r.x + r.width / 2, y: r.y + r.height * 0.45 }; })()`);
+  const box = await ev(`(() => { const r = document.querySelector('#map').getBoundingClientRect(); return { x: r.x + r.width * 0.2, y: r.y + r.height * 0.7 }; })()`);
+  // Abseits der Bildmitte: Dort liegt die Route, und mit der Maus zöge man sie statt der Karte
   await page.send('Input.dispatchMouseEvent', { type: 'mousePressed', x: box.x, y: box.y, button: 'left', clickCount: 1 });
   for (let k = 1; k <= 5; k++) await page.send('Input.dispatchMouseEvent', { type: 'mouseMoved', x: box.x + k * 30, y: box.y, button: 'left', buttons: 1 });
   await page.send('Input.dispatchMouseEvent', { type: 'mouseReleased', x: box.x + 150, y: box.y, button: 'left', clickCount: 1 });

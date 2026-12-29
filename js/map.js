@@ -114,6 +114,25 @@ function createLegend() {
   return new Legend({ position: 'topleft' });
 }
 
+/** Knopf „Ganze Route zeigen“ zwischen Zoom und Kartenstil; ausgeblendet, solange es keine Route gibt. */
+function createFitControl(onFit) {
+  const Fit = L.Control.extend({
+    onAdd() {
+      const box = L.DomUtil.create('div', 'leaflet-bar map-fit');
+      box.hidden = true;
+      box.innerHTML = `<button type="button" title="Ganze Route zeigen" aria-label="Ganze Route zeigen">
+        <svg viewBox="0 0 24 24" aria-hidden="true"><circle cx="12" cy="12" r="3"/><path d="M12 2v3M12 19v3M2 12h3M19 12h3"/></svg></button>`;
+      box.querySelector('button').addEventListener('click', onFit);
+      L.DomEvent.disableClickPropagation(box);
+      return box;
+    },
+  });
+  return new Fit({ position: 'topright' });
+}
+
+/** Oben von der Kopfzeile verdeckte Höhe der Karte (px, nur Handy; sheetView.js setzt --map-top). */
+const coveredTop = () => parseFloat(document.documentElement.style.getPropertyValue('--map-top')) || 0;
+
 /**
  * „Bewegung reduzieren“ im System: Kartensprünge (Route einpassen, zu einem Ort springen) ohne
  * Flug-Animation. Bei jedem Aufruf neu abgefragt, damit eine Änderung der Systemeinstellung sofort gilt.
@@ -143,13 +162,14 @@ function poiMarker(kind, p) {
     }),
     zIndexOffset: z,
     title: p.title || '',
-  }), p.title).bindPopup(p.popup);
+  }), p.title).bindPopup(p.popup, { autoPanPaddingTopLeft: [5, 5 + coveredTop()] });
 }
 
 /** Leaflet-Steuerelemente mit deutschen Texten; Kartenstil und Ausschnitt werden gemerkt. */
-function addControls(map) {
+function addControls(map, fit) {
   // Leaflets eigene Texte sind englisch; ein deutscher Screenreader läse sie mit deutscher Aussprache vor
   L.control.zoom({ position: 'topright', zoomInTitle: 'Vergrößern', zoomOutTitle: 'Verkleinern' }).addTo(map);
+  fit.addTo(map);
   map.attributionControl.setPrefix(String(map.attributionControl.options.prefix)
     .replace('A JavaScript library for interactive maps', 'JavaScript-Bibliothek für interaktive Karten'));
   L.control.scale({ imperial: false, position: 'bottomright' }).addTo(map);
@@ -207,9 +227,10 @@ function keyboardPopups(map, el) {
  * @param {{onClick: (p: {lat: number, lon: number}) => void, onMarkerDrag: Function,
  *   onRouteHover?: (p: {lat: number, lon: number} | null) => void,
  *   onRouteDragStart?: (p: {lat: number, lon: number}) => ({lat: number, lon: number}[] | null),
- *   onRouteDrag?: (grab: {lat: number, lon: number}, drop: {lat: number, lon: number}) => void}} handlers
+ *   onRouteDrag?: (grab: {lat: number, lon: number}, drop: {lat: number, lon: number}) => void,
+ *   onFitRoute?: () => void}} handlers
  */
-export function createMap(el, { onClick, onMarkerDrag, onRouteHover = () => {}, onRouteDragStart = () => null, onRouteDrag = () => {} }) {
+export function createMap(el, { onClick, onMarkerDrag, onRouteHover = () => {}, onRouteDragStart = () => null, onRouteDrag = () => {}, onFitRoute = () => {} }) {
   const view = storage.get('view', { center: [51.1657, 10.4515], zoom: 6 });
   // Auch Zoomen per Mausrad/Knopf springt dann, statt zu animieren (gilt ab dem nächsten Laden der Seite)
   const calm = reduceMotion.matches ? { zoomAnimation: false, fadeAnimation: false, markerZoomAnimation: false } : {};
@@ -219,7 +240,8 @@ export function createMap(el, { onClick, onMarkerDrag, onRouteHover = () => {}, 
   el.setAttribute('role', 'group');
   el.setAttribute('aria-label', 'Karte');
   el.setAttribute('aria-describedby', 'map-help');
-  addControls(map);
+  const fitControl = createFitControl(() => onFitRoute());
+  addControls(map, fitControl);
   // Nach dem Ziehen der Routenlinie meldet der Browser noch einen Klick (Maus ging über der Linie runter und
   // woanders hoch, also auf der Karte) – der darf keinen weiteren Zwischenstopp setzen
   let swallowClick = false;
@@ -382,8 +404,9 @@ export function createMap(el, { onClick, onMarkerDrag, onRouteHover = () => {}, 
   const legend = createLegend();
 
   return {
-    /** Legende der Marker oben links – nur solange eine Route angezeigt wird (vorher gibt es nichts zu erklären). */
-    showLegend(on) {
+    /** Legende der Marker (oben links) und „Ganze Route zeigen“ – nur solange eine Route angezeigt wird. */
+    showRouteControls(on) {
+      fitControl.getContainer().hidden = !on;
       if (on) legend.addTo(map);
       else legend.remove();
     },
@@ -493,7 +516,7 @@ export function createMap(el, { onClick, onMarkerDrag, onRouteHover = () => {}, 
       // (jede verdoppelt den Maßstab) füllte die Route je nach Lage nur 50–100 % der Karte. Plus/Minus rasten
       // danach wieder auf ganze Stufen ein; Kacheln werden dazwischen höchstens um 2^0,25 ≈ 1,19 vergrößert.
       map.options.zoomSnap = 0.25;
-      map.fitBounds(bounds, { paddingTopLeft: [pad, pad], paddingBottomRight: [pad, pad + bottom], maxZoom: 16, ...motion() });
+      map.fitBounds(bounds, { paddingTopLeft: [pad, pad + coveredTop()], paddingBottomRight: [pad, pad + bottom], maxZoom: 16, ...motion() });
       map.options.zoomSnap = 1;
     },
 

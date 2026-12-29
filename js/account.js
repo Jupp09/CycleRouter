@@ -190,7 +190,10 @@ export async function prefetchRoutes(routes) {
     const saved = await offlineGet(routeKey(r.id));
     if (saved && saved.updatedAt === r.updatedAt) continue;
     try {
-      await offlinePut(routeKey(r.id), { updatedAt: r.updatedAt, route: await api('GET', `routes/${r.id}`) });
+      const route = await api('GET', `routes/${r.id}`);
+      // Inzwischen abgelöst oder abgemeldet: nichts mehr schreiben, sonst taucht Gelöschtes wieder auf
+      if (run !== prefetching || !account.user) return;
+      await offlinePut(routeKey(r.id), { updatedAt: r.updatedAt, route });
     } catch {
       return;
     }

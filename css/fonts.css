@@ -1,0 +1,16 @@
+/* Roboto (variabel, 100–900), von uns ausgeliefert statt von Google Fonts – so gehen keine Besucheradressen an Dritte.
+   Dateien aus @fontsource-variable/roboto 6.0.1, Lizenz: assets/fonts/LICENSE.txt. Genutzt von style.css und legal.css.
+   Zwei Teile: Latin (alles Deutsche) und Latin Extended (z. B. polnische, tschechische Ortsnamen, nur bei Bedarf geladen). */
+@font-face {
+  font-family: Roboto; font-style: normal; font-weight: 100 900; font-display: swap;
+  src: url("../assets/fonts/roboto-latin-ext.woff2") format("woff2");
+  unicode-range: U+100-130, U+132-151, U+154-17F, U+18F, U+192, U+1A0-1A1, U+1AF-1B0, U+1F0, U+1FA-1FF, U+218-21B, U+237,
+    U+259, U+2BC, U+2C7, U+2C9, U+2DD, U+2F3, U+300-301, U+303, U+309, U+323, U+1E00-1E01, U+1E3E-1E3F, U+1E80-1E85,
+    U+1E9E, U+1EF2-1EF9, U+2020, U+20A3-20A4, U+20A6-20AB, U+20B1, U+20B9-20BA, U+20BC-20BD, U+20C1, U+2113;
+}
+@font-face {
+  font-family: Roboto; font-style: normal; font-weight: 100 900; font-display: swap;
+  src: url("../assets/fonts/roboto-latin.woff2") format("woff2");
+  unicode-range: U+0, U+D, U+20-7E, U+A0-FF, U+131, U+152-153, U+2C6, U+2DA, U+2DC, U+2002, U+2009, U+200B, U+2013-2014,
+    U+2018-201A, U+201C-201E, U+2022, U+2026, U+2032-2033, U+2039-203A, U+2044, U+20AC, U+2122, U+2212, U+FEFF, U+FFFD;
+}

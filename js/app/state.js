@@ -8,6 +8,7 @@
  *
  *   'route'  (route | null)  neue Route angezeigt bzw. Route gelöscht
  *   'start'  ()              Startort geändert (z. B. Feiertagshinweis zur Abfahrt aktualisieren)
+ *   'vias'   ()              Zwischenstopps geändert oder umbenannt (waypoints.js hat die Zeilen im Formular neu gebaut)
  *   'stages' ()              Zustand der Mehrtagestour geändert (Suche läuft, Fehler, …)
  *   'day'    ()              anderer Tag der Mehrtagestour gewählt (state.day, Tagesauswahl in stagesView.js)
  *   'account' ()             Anmeldestand geändert (angemeldet, abgemeldet, gelöscht, Sitzung abgelaufen)

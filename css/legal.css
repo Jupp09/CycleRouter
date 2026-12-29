@@ -26,7 +26,7 @@ body {
   margin: 0;
   background: var(--bg);
   color: var(--text);
-  font: 1rem/1.6 system-ui, -apple-system, "Segoe UI", Roboto, sans-serif;
+  font: 1rem/1.6 Roboto, system-ui, -apple-system, "Segoe UI", sans-serif;
 }
 main {
   max-width: 46rem;

@@ -1,9 +1,9 @@
 import { CATEGORIES, segmentAt, segmentsFor } from './surfaces.js';
 import { gradeAt } from './climbs.js';
-import { formatNumber, indexAtDistance } from './utils.js';
+import { formatM, formatNumber, indexAtDistance } from './utils.js';
 
 const NS = 'http://www.w3.org/2000/svg';
-const M = { top: 22, right: 10, bottom: 28, left: 42 };
+const M = { top: 20, right: 10, bottom: 28, left: 42 };
 const BAND = { gap: 3, height: 6 };
 /** Länge, über die die Steigung des steilsten Abschnitts gemittelt wird (kürzer wäre vom Höhenrauschen geprägt) */
 const STEEP_WINDOW = 500;
@@ -191,6 +191,28 @@ export function createElevation(container, { onHover }) {
   summary.id = `${container.id}-summary`;
   summary.className = 'sr-only';
   section.append(summary);
+  // Kopfzeile (index.html): Titel, tiefster und höchster Punkt, bei „Steigung“ die Klassen
+  const rangeText = section.querySelector('.elevation-range');
+  const legend = /** @type {HTMLElement} */ (section.querySelector('.elevation-legend'));
+  legend.replaceChildren(...Object.values(CATEGORIES.grade).map(cat => {
+    const li = document.createElement('li');
+    const swatch = document.createElement('i');
+    swatch.style.setProperty('--c', cat.color);
+    li.append(swatch, cat.label.replace(/^Steigung /, '').replace(/ \(.*\)$/, ''));
+    return li;
+  }));
+
+  /** Tiefster und höchster Punkt – mit Tagesauswahl nur dieses Tages. */
+  function drawHead() {
+    let lo = Infinity, hi = -Infinity;
+    route.coords.forEach((c, i) => {
+      if (c[2] == null || (range && (route.cum[i] < range.from || route.cum[i] > range.to))) return;
+      lo = Math.min(lo, c[2]);
+      hi = Math.max(hi, c[2]);
+    });
+    rangeText.textContent = hi >= lo ? `Min. ${formatM(lo)} · Max. ${formatM(hi)}` : '';
+    legend.hidden = kind !== 'grade';
+  }
   Object.entries({
     role: 'slider', tabindex: '0', 'aria-label': 'Höhenprofil – mit Pfeiltasten abfahren',
     'aria-describedby': summary.id, 'aria-valuemin': '0',
@@ -200,6 +222,7 @@ export function createElevation(container, { onHover }) {
     container.replaceChildren();
     place = hideCursor = null;
     if (!route) return;
+    drawHead();
     const { coords, cum, distance } = route;
     const W = container.clientWidth, H = container.clientHeight;
     if (W < 50 || H < 50) return;
