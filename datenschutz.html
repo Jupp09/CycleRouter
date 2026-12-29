@@ -97,7 +97,8 @@
       einen eigenen Schlüssel einträgst: OpenRouteService der HeiGIT gGmbH, Heidelberg.</li>
     <li><strong>Ortssuche</strong> (dein Suchtext und als Hinweis der ungefähre Kartenbereich) und
       <strong>Ortsnamen</strong> für Punkte, die du auf der Karte setzt (deren Koordinaten): Photon der komoot GmbH
-      (photon.komoot.io), ersatzweise Nominatim der OpenStreetMap Foundation.</li>
+      (photon.komoot.io), ersatzweise Nominatim der OpenStreetMap Foundation. Erreicht dein Browser beide nicht, sucht unser
+      Server für dich (Abschnitt 5).</li>
     <li><strong>Wetter</strong> entlang der Route: Open-Meteo (open-meteo.com) erhält nur auf etwa 10 km gerundete
       Koordinaten und die Tage der Fahrt.</li>
     <li><strong>Feiertage</strong>: date.nager.at erhält nur Land und Jahr.</li>
@@ -118,6 +119,10 @@
     Kacheln von etwa 10 × 10 km, Land und Bundesland für die Feiertagsprüfung bei Nominatim (auf etwa 1 km gerundete Punkte)
     und vorab die Orte rund um deine Heimatadresse, wenn du eine angibst (auf etwa 10 km gerundet). Diese Daten sind
     gemeinsam für alle Nutzer gespeichert und enthalten keinen Bezug zu dir.</p>
+  <p><strong>Ortssuche als Ausweich:</strong> Erreicht dein Browser weder Photon noch Nominatim (Abschnitt 4), schickt er deinen
+    Suchtext mit der auf etwa 10 km gerundeten Kartenmitte bzw. den Punkt, den du auf der Karte gesetzt hast, an unseren
+    Server. Der fragt damit Nominatim und behält Anfrage und Antwort bis zu 25 Stunden nur im Arbeitsspeicher, ohne Bezug zu dir,
+    damit dieselbe Suche nicht erneut gestellt werden muss. Suchtexte stehen in keinem Protokoll.</p>
 
   <h2 id="konto">6. Konto, Einstellungen und gespeicherte Routen</h2>
   <p>Ein Konto ist freiwillig. Gespeichert werden in unserer Datenbank: dein Benutzername, dein Passwort nur als

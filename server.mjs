@@ -2,6 +2,7 @@
 // Zusätzlich: POST /api/pois – Verpflegungsstellen je Kachel aus dem Datei-Cache (server/poiCache.mjs),
 // /api/warm – Vorrat für Heimatregionen, /api/warm-route – Vorrat entlang einer Route,
 // /api/regions – Land/Bundesland je Punkt für die Feiertagsprüfung (server/regions.mjs),
+// /api/geocode – Ortssuche, wenn der Browser Photon und Nominatim nicht erreicht (server/geocode.mjs),
 // /api/brouter – Weiterleitung an einen eigenen BRouter-Server (server/brouterProxy.mjs, BROUTER_URL),
 // /api/client-error – Fehlerberichte aus dem Browser ins Log (server/clientErrors.mjs),
 // /api/feedback – Rückmeldungen der Nutzer in die Datenbank (server/feedbackApi.mjs),
@@ -23,6 +24,7 @@ import { setSecurityHeaders, contentSecurityPolicy } from './server/security.mjs
 import { createLimiter } from './server/rateLimit.mjs';
 import { serveStatic } from './server/static.mjs';
 import { getRegions, isRegionKey } from './server/regions.mjs';
+import { handleGeocode } from './server/geocode.mjs';
 import { handleBrouter, brouterEnabled } from './server/brouterProxy.mjs';
 import { handleClientError } from './server/clientErrors.mjs';
 import { handleFeedback, scheduleFeedbackPurge } from './server/feedbackApi.mjs';
@@ -189,6 +191,7 @@ createServer(async (req, res) => {
   if (path === '/api/warm') return handleWarm(req, res, url);
   if (path === '/api/warm-route') return handleWarmRoute(req, res);
   if (path === '/api/regions') return handleRegions(req, res);
+  if (path === '/api/geocode') return handleGeocode(req, res);
   if (path === '/api/client-error') return handleClientError(req, res);
   if (await handleBrouter(req, res, url)) return;
   if (await handleAccountApi(req, res, url)) return;

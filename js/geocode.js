@@ -7,16 +7,20 @@ import { announce } from './announce.js';
  * Primär Photon (komoot) – schnell, mit Vorschlägen beim Tippen. Ist Photon nicht erreichbar, wird auf
  * Nominatim (OpenStreetMap) ausgewichen. Dessen Nutzungsbedingungen verbieten Vorschläge beim Tippen
  * und erlauben höchstens eine Anfrage pro Sekunde – deshalb sucht die Ausweichlösung erst auf Enter.
+ * Beide Dienste sperren einzelne Anschlüsse bei vielen Anfragen; ist auch Nominatim nicht erreichbar, sucht der
+ * eigene Server dort (POST /api/geocode, server/geocode.mjs). Ohne Server (statisch ausgeliefert) entfällt das.
  */
 
 const PHOTON = 'https://photon.komoot.io';
 const NOMINATIM = 'https://nominatim.openstreetmap.org';
-const PHOTON_TIMEOUT = 5000;
-/** Nach einem Photon-Ausfall so lange direkt die Ausweichlösung nutzen, dann Photon erneut probieren. */
-const PHOTON_RETRY_AFTER = 2 * 60 * 1000;
+const SERVER_API = new URL('../api/geocode', import.meta.url);
+const PHOTON_TIMEOUT = 5000, NOMINATIM_TIMEOUT = 6000, SERVER_TIMEOUT = 15000;
+/** Nach einem Ausfall so lange direkt die nächste Ausweichstufe nutzen, dann den Dienst erneut probieren. */
+const RETRY_AFTER = 2 * 60 * 1000;
 
-let photonDownSince = 0;
-const photonDown = () => Date.now() - photonDownSince < PHOTON_RETRY_AFTER;
+let photonDownSince = 0, nominatimDownSince = 0;
+const photonDown = () => Date.now() - photonDownSince < RETRY_AFTER;
+const nominatimDown = () => Date.now() - nominatimDownSince < RETRY_AFTER;
 
 /** Photon aufrufen; markiert Photon bei Netzwerkfehlern/Zeitüberschreitung für eine Weile als ausgefallen. */
 async function photon(path) {
@@ -44,13 +48,33 @@ function nominatim(path) {
     const wait = nominatimLast + 1100 - Date.now();
     if (wait > 0) await new Promise(r => setTimeout(r, wait));
     try {
-      const res = await fetch(`${NOMINATIM}${path}`, { signal: withTimeout(null, 10000) });
+      const res = await fetch(`${NOMINATIM}${path}`, { signal: withTimeout(null, NOMINATIM_TIMEOUT) });
       if (!res.ok) throw new Error(`Nominatim ${res.status}`);
       return await res.json();
+    } catch (e) {
+      nominatimDownSince = Date.now();
+      throw e;
     } finally { nominatimLast = Date.now(); }
   });
   nominatimQueue = p.catch(() => {});
   return p;
+}
+
+/** Nominatim über den eigenen Server → Treffer wie von Nominatim (nur die Felder, die fromNominatim braucht). */
+async function viaServer(body) {
+  const res = await fetch(SERVER_API, {
+    method: 'POST', headers: { 'Content-Type': 'application/json' }, body: JSON.stringify(body), signal: withTimeout(null, SERVER_TIMEOUT),
+  });
+  if (!res.ok) throw new Error(`Ortssuche über den Server: ${res.status}`);
+  return (await res.json()).results;
+}
+
+/** Nominatim direkt, sonst (gesperrt oder ausgefallen) über den eigenen Server. */
+async function nominatimOrServer(path, body) {
+  if (!nominatimDown()) {
+    try { return await nominatim(path); } catch { /* weiter mit dem Server */ }
+  }
+  return viaServer(body);
 }
 
 function describe(p) {
@@ -95,7 +119,9 @@ async function searchFallback(query, bias) {
     // Bevorzugter Bereich (±1°) – Treffer außerhalb bleiben möglich
     params.set('viewbox', [bias.lon - 1, bias.lat + 1, bias.lon + 1, bias.lat - 1].map(v => v.toFixed(3)).join(','));
   }
-  const places = (await nominatim(`/search?${params}`)).map(r => {
+  // An den Server geht die Kartenmitte nur auf 0,1° (≈ 10 km) gerundet
+  const body = { q: query, ...(bias && { lat: Math.round(bias.lat * 10) / 10, lon: Math.round(bias.lon * 10) / 10 }) };
+  const places = (await nominatimOrServer(`/search?${params}`, body)).map(r => {
     const { title, detail } = fromNominatim(r);
     return { lat: Number(r.lat), lon: Number(r.lon), label: title, detail };
   });
@@ -114,9 +140,11 @@ export async function reverse(point) {
   } catch (e) {
     if (!e.unavailable) return fallback;
   }
-  // Photon ausgefallen → Nominatim (Einzelabfrage, erlaubt)
+  // Photon ausgefallen → Nominatim (Einzelabfrage, erlaubt), notfalls über den Server
   try {
-    const r = await nominatim(`/reverse?format=jsonv2&addressdetails=1&zoom=18&accept-language=de&lat=${point.lat}&lon=${point.lon}`);
+    const found = await nominatimOrServer(`/reverse?format=jsonv2&addressdetails=1&zoom=18&accept-language=de&lat=${point.lat}&lon=${point.lon}`,
+      { reverse: { lat: point.lat, lon: point.lon } });
+    const r = Array.isArray(found) ? found[0] : found; // der Server antwortet immer mit einer Liste
     return r?.address ? short(fromNominatim(r)) : fallback;
   } catch {
     return fallback;
@@ -194,7 +222,7 @@ export function attachSearch(input, { onSelect, getBias }) {
     const q = input.value.trim();
     if (q.length < 3) return;
     const id = ++requestId;
-    showNotice('Suche über OpenStreetMap (Nominatim) …');
+    showNotice('Suche über OpenStreetMap …');
     try {
       const results = await searchFallback(q, getBias());
       if (id !== requestId) return;

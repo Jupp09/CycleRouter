@@ -5,18 +5,16 @@
 // neuen Strecke mehrere Sekunden. Grenzen ändern sich praktisch nie, also merkt sich der Server jedes Ergebnis
 // dauerhaft (cache/regions.json) – häufig befahrene Gegenden sind danach für alle sofort da.
 //
-// Der Server hält Nominatims Regel (≤ 1 Anfrage/s, aussagekräftiger User-Agent) für alle Nutzer zusammen ein.
+// Nominatims Regel (≤ 1 Anfrage/s, aussagekräftiger User-Agent) hält nominatim.mjs für den ganzen Server ein.
 // Eine Antwort wartet höchstens ANSWER_WITHIN; was bis dahin fehlt, meldet sie als `missing`, und der Browser
 // fragt es selbst bei Nominatim – so bremst eine volle Warteschlange niemanden aus.
 import { mkdir, readFile, writeFile, rename } from 'node:fs/promises';
 import { fileURLToPath } from 'node:url';
 import { dirname } from 'node:path';
+import { nominatim } from './nominatim.mjs';
 
 const FILE = fileURLToPath(new URL('../cache/regions.json', import.meta.url));
-const NOMINATIM = 'https://nominatim.openstreetmap.org/reverse';
-const HEADERS = { 'User-Agent': 'CycloRouter/1.0 (+https://github.com/Jupp09/CycleRouter)' };
 const PRECISION = 0.01; // wie js/regions.js
-const MIN_GAP = 1100;   // ms zwischen zwei Nominatim-Anfragen (Regel: höchstens eine pro Sekunde)
 const ANSWER_WITHIN = 5000;
 const SAVE_DELAY = 30000;
 const MAX_ENTRIES = 300000; // ≈ 35 MB – weit mehr als ganz Europa entlang üblicher Routen
@@ -57,19 +55,15 @@ function scheduleSave() {
   }, SAVE_DELAY);
 }
 
-// ---------- Nominatim, eine Anfrage nach der anderen ----------
+// ---------- Nominatim (gemeinsame Warteschlange in nominatim.mjs) ----------
 
-let chain = Promise.resolve();
-let last = 0;
 const pending = new Map(); // key → Promise (gleiche Punkte mehrerer Nutzer nur einmal abfragen)
 
 async function lookup(key) {
   const [i, j] = key.split('_').map(Number);
-  const url = `${NOMINATIM}?format=jsonv2&zoom=5&addressdetails=1&accept-language=de`
+  const path = `/reverse?format=jsonv2&zoom=5&addressdetails=1&accept-language=de`
     + `&lat=${(i * PRECISION).toFixed(5)}&lon=${(j * PRECISION).toFixed(5)}`;
-  const res = await fetch(url, { headers: HEADERS, signal: AbortSignal.timeout(15000) });
-  if (!res.ok) throw new Error(`Nominatim ${res.status}`);
-  const a = (await res.json()).address;
+  const a = (await nominatim(path)).address;
   if (!a?.country_code) return null;
   return {
     country: a.country_code.toUpperCase(),
@@ -82,20 +76,11 @@ async function lookup(key) {
 /** Punkt abfragen (in der gemeinsamen Warteschlange) und merken. Fehler werden nicht gemerkt. */
 function fetchKey(key) {
   if (pending.has(key)) return pending.get(key);
-  const p = chain.then(async () => {
-    if (cache.has(key)) return cache.get(key);
-    const wait = last + MIN_GAP - Date.now();
-    if (wait > 0) await new Promise(r => setTimeout(r, wait));
-    try {
-      const result = await lookup(key);
-      cache.set(key, result);
-      scheduleSave();
-      return result;
-    } finally {
-      last = Date.now();
-    }
+  const p = lookup(key).then(result => {
+    cache.set(key, result);
+    scheduleSave();
+    return result;
   });
-  chain = p.catch(() => {});
   pending.set(key, p);
   p.finally(() => pending.delete(key)).catch(() => {});
   return p;

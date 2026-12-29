@@ -5,16 +5,17 @@
 // --shots speichert Screenshots in tests/out/, --headed zeigt das Browserfenster. Nach jedem Lauf stehen in
 // tests/out/bericht.html die Ergebnisse grafisch (mit Screenshots und dem Verlauf der letzten Läufe, verlauf.json).
 //
-// Die Tests nutzen die echten Dienste (BRouter, Photon, Nominatim, Kartenkacheln) – sie brauchen Internet,
-// dauern ein paar Minuten und können scheitern, wenn brouter.de ausgelastet ist. keyboard und import stellen Ortssuche
-// und Orte nach (lib/fakeServices.mjs); --live nimmt auch dort die echten Dienste.
+// Die Tests nutzen echte Dienste (BRouter, Wetter, Kartenkacheln, meist auch Overpass) – sie brauchen Internet,
+// dauern ein paar Minuten und können scheitern, wenn brouter.de ausgelastet ist. Die Suchdienste (Photon, Nominatim)
+// sind immer nachgestellt, weil sie den Anschluss sonst sperren, keyboard und import stellen auch die Orte nach
+// (lib/fakeServices.mjs); --live nimmt die echten Dienste – nur einzeln und selten verwenden.
 import { spawn } from 'node:child_process';
 import { readdirSync, mkdirSync, createWriteStream } from 'node:fs';
 import { fileURLToPath, pathToFileURL } from 'node:url';
 import { join } from 'node:path';
 import { launchBrowser, sleep } from './lib/browser.mjs';
 import { createAccountStore } from './lib/fakeAccount.mjs';
-import { attachServices } from './lib/fakeServices.mjs';
+import { attachSearch, attachPois } from './lib/fakeServices.mjs';
 import { writeReport, appendHistory } from './lib/report.mjs';
 
 const DIR = fileURLToPath(new URL('.', import.meta.url));
@@ -101,9 +102,10 @@ for (const file of files) {
     accounts,
     /**
      * Neue Seite (eigener Browser-Kontext). `accounts: true` → Konto-API aus dem gemeinsamen Speicher dieses Tests;
-     * `services: true` → Ortssuche und Orte nachgestellt (lib/fakeServices.mjs), außer mit --live.
+     * Die Suchdienste sind nachgestellt (lib/fakeServices.mjs; `search: false` → der Test stellt sie selbst nach),
+     * mit `services: true` auch die Orte an der Route. --live schaltet beides ab.
      */
-    async page({ accounts: withAccounts = false, services = false, ...opts } = {}) {
+    async page({ accounts: withAccounts = false, services = false, search = true, ...opts } = {}) {
       const shots = flags.has('--shots');
       const p = await browser.newPage({ ...opts, shotDir: shots ? join(OUT, name) : null });
       if (shots) {
@@ -111,7 +113,8 @@ for (const file of files) {
         p.shot = async n => { await shot(n); current().shots.push(`${name}/${n}.png`); };
       }
       if (withAccounts) await accounts.attach(p);
-      if (services && !flags.has('--live')) await attachServices(p);
+      if (search && !flags.has('--live')) await attachSearch(p);
+      if (services && !flags.has('--live')) await attachPois(p);
       pages.push(p);
       return p;
     },

@@ -1,7 +1,9 @@
-// Ortssuche (Photon) und Orte an der Route (/api/pois, sonst aus Overpass) nachgestellt – für Browsertests, die die
-// Bedienung prüfen und nicht die Dienste: Diese sind zeitweise nicht erreichbar oder drosseln viele Testläufe.
-// `t.page({ services: true })` schaltet sie ein, `npm test -- <name> --live` nimmt trotzdem die echten Dienste.
-// Routen (BRouter), Nominatim und Kartenkacheln bleiben echt.
+// Nachgestellte Dienste für Browsertests. `npm test -- <name> --live` nimmt trotzdem die echten.
+// - Suchdienste (attachSearch: Photon, Nominatim, /api/regions, /api/geocode): auf jeder Testseite, außer mit
+//   `t.page({ search: false })`. Beide Dienste sperren einen Anschluss nach vielen Testläufen – dann fällt dort
+//   auch die Ortssuche der echten App aus (so geschehen am 29.12.2026).
+// - Orte an der Route (attachPois: /api/pois, sonst aus Overpass): nur mit `t.page({ services: true })`.
+// Routen (BRouter), Wetter und Kartenkacheln bleiben echt.
 //
 // Die Antworten haben die Form der echten; Orte entstehen über toPoi() aus OSM-Tags, wie auf dem Server.
 import { TILE, LAYERS, toPoi } from '../../js/poiSource.js';
@@ -14,14 +16,34 @@ const feature = ({ lat, lon, ...properties }) => ({
   type: 'Feature', geometry: { type: 'Point', coordinates: [lon, lat] }, properties: { ...properties, country: 'Deutschland' },
 });
 
-/** Photon: /api (Suche nach Namen; Kategorien `include=` ohne Treffer) und /reverse (immer eine Adresse). */
-function photon(path, params) {
-  const q = params.get('q')?.toLowerCase();
-  const features = path === '/reverse'
-    ? [feature({ street: 'Teststraße', housenumber: '1', postcode: '50000', city: 'Testort', lat: Number(params.get('lat')), lon: Number(params.get('lon')) })]
-    : PLACES.filter(p => q && p.name.toLowerCase().includes(q)).map(feature);
-  return { type: 'FeatureCollection', features };
+/** Adresse eines Punktes; die Hausnummer hängt vom Punkt ab, damit Start und Ziel verschieden heißen. */
+const addressAt = (lat, lon) => ({ street: 'Teststraße', housenumber: String(1 + Math.round(Math.abs(lat * 1000 + lon * 7000)) % 199), postcode: '50000', city: 'Testort' });
+const matching = q => PLACES.filter(p => q && p.name.toLowerCase().includes(q.toLowerCase()));
+
+/** Kategoriesuche (`include=osm.shop.bakery&bbox=W,S,O,N`): Orte im festen Raster von 0,01°. */
+function category(include, bbox) {
+  const [w, s, e, n] = bbox.split(',').map(Number), out = [];
+  for (let a = Math.ceil(s * 100); a <= n * 100; a++) for (let b = Math.ceil(w * 100); b <= e * 100; b++) {
+    out.push({ osm_type: 'N', osm_id: a * 100000 + b, osm_key: include.split('.')[1], osm_value: include.split('.')[2],
+      name: `Testort ${a}-${b}`, street: 'Teststraße', city: 'Testort', lat: a / 100, lon: b / 100 });
+  }
+  return out.slice(0, 50);
 }
+
+/** Photon: /api (Suche nach Namen, Kategorien mit `include=`) und /reverse (immer eine Adresse). */
+function photon(path, params) {
+  const lat = Number(params.get('lat')), lon = Number(params.get('lon'));
+  const found = path === '/reverse' ? [{ ...addressAt(lat, lon), lat, lon }]
+    : params.get('include') ? category(params.get('include'), params.get('bbox')) : matching(params.get('q'));
+  return { type: 'FeatureCollection', features: found.map(feature) };
+}
+
+/** Treffer in der Form von Nominatim (jsonv2). */
+const osmPlace = ({ lat, lon, name, street, housenumber, postcode, city }) => ({
+  lat: String(lat), lon: String(lon), name: name || '',
+  address: { road: street, house_number: housenumber, postcode, city, country: 'Deutschland', country_code: 'de', state: 'Nordrhein-Westfalen', 'ISO3166-2-lvl4': 'DE-NW' },
+});
+const REGION = { country: 'DE', countryName: 'Deutschland', region: 'DE-NW', regionName: 'Nordrhein-Westfalen' };
 
 const DAILY = 'Mo-Su 06:00-22:00';
 /** Orte je Ebene: Tags und Rasterweite (Grad) – eng genug, dass an jeder Route welche liegen. `shift`: nicht aufeinander. */
@@ -46,9 +68,21 @@ function tilePois(key, layer) {
   });
 }
 
-/** Beide Dienste auf dieser Seite nachstellen. */
-export async function attachServices(page) {
+/** Suchdienste auf dieser Seite nachstellen; alle Punkte liegen in Nordrhein-Westfalen. */
+export async function attachSearch(page) {
   await page.intercept(['https://photon.komoot.io/*'], ({ path, search }) => [200, photon(path.replace(/\/$/, ''), search)]);
+  await page.intercept(['https://nominatim.openstreetmap.org/*'], ({ path, search }) => {
+    const lat = Number(search.get('lat')), lon = Number(search.get('lon'));
+    return [200, path === '/reverse' ? osmPlace({ ...addressAt(lat, lon), lat, lon }) : matching(search.get('q')).map(osmPlace)];
+  });
+  await page.intercept(['*/api/regions'], ({ body }) => [200, { regions: Object.fromEntries(body.keys.map(k => [k, REGION])), missing: [] }]);
+  await page.intercept(['*/api/geocode'], ({ body }) => [200, {
+    results: (body.reverse ? [{ ...addressAt(body.reverse.lat, body.reverse.lon), ...body.reverse }] : matching(body.q)).map(osmPlace),
+  }]);
+}
+
+/** Orte an der Route auf dieser Seite nachstellen. */
+export async function attachPois(page) {
   await page.intercept(['*/api/pois'], ({ body }) => [200, {
     tiles: Object.fromEntries(body.tiles.map(k => [k, body.layers.flatMap(l => tilePois(k, l))])),
   }]);
