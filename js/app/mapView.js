@@ -6,7 +6,8 @@
 import { createMap } from '../map.js';
 import { createElevation } from '../elevation.js';
 import { segmentsFor } from '../surfaces.js';
-import { approxDist, indexAtDistance } from '../utils.js';
+import { indexAtDistance } from '../utils.js';
+import { nearestAlong } from '../routeGeometry.js';
 import { state, isLoop, activeVias, activeBreakdown, selectedStage } from './state.js';
 import { $ } from './dom.js';
 import { sheetCovered } from './sheetView.js';
@@ -31,21 +32,15 @@ function routeHover(point) {
   });
 }
 
-/**
- * Position (m) des nächsten Routenpunkts. Bewusst über die ganze Route statt locateOnRoute: Das nimmt den ersten
- * Durchgang, bei Hin-und-zurück-Strecken also oft die falsche Richtung.
- */
-function nearestAlong(r, p) {
-  let best = Infinity, idx = 0;
-  for (let j = 0; j < r.coords.length; j++) {
-    const d = approxDist(p.lat, p.lon, r.coords[j][0], r.coords[j][1]);
-    if (d < best) { best = d; idx = j; }
-  }
-  return r.cum[idx];
-}
+let picker = null;
+/** Den nächsten Kartenklick an `fn` geben statt an die Wegpunkte (blocksView.js); null: wieder wie sonst. */
+export function pickPoint(fn) { picker = fn; }
 
 export const map = createMap($('#map'), {
-  onClick: point => { routeHover(null); handlers.onClick?.(point); },
+  onClick: point => {
+    routeHover(null);
+    if (picker) picker(point); else handlers.onClick?.(point);
+  },
   onMarkerDrag: (index, point) => handlers.onMarkerDrag?.(index, point),
   onRouteHover: routeHover,
   onRouteDragStart: point => handlers.onRouteDragStart?.(point) ?? null,

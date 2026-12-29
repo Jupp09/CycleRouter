@@ -1,4 +1,5 @@
-import { storage } from '../utils.js';
+import { storage, haversine } from '../utils.js';
+import { blockRing, relevantBlocks } from './blocks.js';
 import { ORS_SURFACE, ORS_WAYTYPE, mergeSegments } from '../surfaces.js';
 
 const ENDPOINT = 'https://api.openrouteservice.org/v2/directions';
@@ -78,23 +79,27 @@ function parseExtras(extras, count) {
   return mergeSegments(surface.map((s, i) => ({ from: i, to: i + 1, surface: s, waytype: waytype[i], estimated: false })));
 }
 
-/** „Fähren meiden“: bei ORS gesperrt, nicht nur gemieden */
-const AVOID_FERRIES = { avoid_features: ['ferries'] };
+/** „Fähren meiden“ (bei ORS gesperrt, nicht nur gemieden) und gesperrte Stellen als Optionen der Anfrage */
+const avoidOptions = (avoidFerries, blocks) => ({
+  ...(avoidFerries && { avoid_features: ['ferries'] }),
+  ...(blocks.length && { avoid_polygons: { type: 'MultiPolygon', coordinates: blocks.map(b => [blockRing(b)]) } }),
+});
 
 export const ors = {
   id: 'ors',
   name: 'OpenRouteService',
   supportsTraffic: false,
 
-  route(points, { bike, avoidFerries = false }, signal) {
-    return request(bike, { coordinates: points.map(p => [p.lon, p.lat]), ...(avoidFerries && { options: AVOID_FERRIES }) }, signal);
+  route(points, { bike, avoidFerries = false, blocks = [] }, signal) {
+    const options = avoidOptions(avoidFerries, relevantBlocks(points, blocks));
+    return request(bike, { coordinates: points.map(p => [p.lon, p.lat]), ...(Object.keys(options).length && { options }) }, signal);
   },
 
   /** Nativer Rundkurs: ORS wählt die Schleife selbst. */
-  roundTrip(start, length, seed, { bike, avoidFerries = false }, signal) {
+  roundTrip(start, length, seed, { bike, avoidFerries = false, blocks = [] }, signal) {
     return request(bike, {
       coordinates: [[start.lon, start.lat]],
-      options: { round_trip: { length: Math.round(length), points: 4, seed }, ...(avoidFerries && AVOID_FERRIES) },
+      options: { round_trip: { length: Math.round(length), points: 4, seed }, ...avoidOptions(avoidFerries, blocks.filter(b => haversine(start, b) <= length)) },
     }, signal);
   },
 };

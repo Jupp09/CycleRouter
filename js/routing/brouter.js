@@ -1,6 +1,7 @@
 import { classifyOsmTags, mergeSegments } from '../surfaces.js';
 import { haversine } from '../utils.js';
 import { routingNotice } from './notice.js';
+import { nogosParam, relevantBlocks } from './blocks.js';
 import { sleep, withTimeout, LONG_LEG_M } from '../shared.js';
 
 /** Hochladen eines Profils: Ohne Zeitlimit hinge bei einem hängenden brouter.de jede Berechnung mit EuroVelo. */
@@ -59,11 +60,13 @@ const PROFILES = {
 const PARAMS = { ebike: { consider_elevation: 0 } };
 
 /**
- * Suchparameter nur für den eigenen Server: BRouter sucht standardmäßig in zwei Durchgängen – zielgerichtet
+ * Kürzere Suche für den eigenen Server und für neue Versuche bei brouter.de: BRouter sucht standardmäßig in zwei Durchgängen – zielgerichtet
  * (pass1coefficient 1,5, Gravel-Profil 4) und danach Dijkstra mit Kostengrenze, der die meiste Zeit kostet.
  * Ein einziger Durchgang mit 1,2 ist fast so genau. Gemessen auf dem eigenen Server (2 vCPU), 11/2026:
  * Köln → Koblenz Trekking 3,4 → 1,8 s, Gravel 9,9 → 7,1 s, Rennrad 4,4 → 2,8 s; Bremen → München 79 → 34 s.
- * Kosten der Route +0 bis 0,2 %. brouter.de behält die Standardsuche (keine Last- oder Ergebnisänderung dort).
+ * Kosten der Route +0 bis 0,2 %. Bei brouter.de gilt zuerst die Standardsuche; unter Last beendet dort ein Wächter
+ * aufwendige Berechnungen nach etwa 1 s, dann hilft die kürzere: Glückstadt → Wischhafen, Gravel ohne Fähren
+ * (149 km Umweg) gelang mit ihr 5 von 6 Mal, mit der Standardsuche 1 von 7 Mal, bei gleichen Kosten (12/2026).
  * Wirkt auch auf hochgeladene EuroVelo-Profile: URL-Parameter gehen der ersten Zuweisung im Profil vor.
  */
 const OWN_SEARCH = { pass1coefficient: 1.2, pass2coefficient: -1 };
@@ -83,7 +86,7 @@ const OWN_SEARCH_BY_PROFILE = { gravel: { pass1coefficient: 2 } };
  */
 const LONG_SEARCH = { pass1coefficient: 1.4 };
 
-/** Suchparameter für den eigenen Server je Profil und Luftlinie des Teilstücks (erster bis letzter Punkt). */
+/** Parameter der kürzeren Suche (OWN_SEARCH) je Profil und Luftlinie des Teilstücks (erster bis letzter Punkt). */
 export function ownSearch(profile, points) {
   const long = points.length > 1 && haversine(points[0], points.at(-1)) >= LONG_LEG_M;
   return { ...OWN_SEARCH, ...(long && LONG_SEARCH), ...OWN_SEARCH_BY_PROFILE[profile] };
@@ -97,9 +100,12 @@ const BUSY_STATUS = new Set([429, 502, 503, 504]);
 const RETRY_DELAYS = [2000, 5000];
 
 /** Punkt liegt abseits befahrbarer Wege – andere Server kämen zum selben Ergebnis. */
-const NOT_ROUTABLE = /not mapped|no track found|position not/i;
+const NOT_ROUTABLE = /not mapped|no track found|position not|island detected/i;
 
-function translateError(text, avoidFerries = false) {
+function translateError(text, avoidFerries = false, blocked = false) {
+  if (blocked && /no track found|island/i.test(text)) {
+    return 'Um die gesperrten Stellen herum wurde kein Weg gefunden – verkleinere eine Sperre oder hebe sie auf.';
+  }
   // Mit gesperrten Fähren heißt „kein Weg“ meist: Das Ziel (oder der Start) liegt auf einer Insel
   if (avoidFerries && /no track found/i.test(text)) {
     return 'Ohne Fähre wurde kein Weg gefunden – liegt ein Punkt auf einer Insel? Dann unter „Mehr Optionen“ „Fähren meiden“ ausschalten.';
@@ -235,11 +241,12 @@ async function customProfile(endpoint, name, penalty, noFerries, signal, force =
 }
 
 /** Eine Anfrage → {ok, text, busy}. `busy`: ausgelastet bzw. nicht erreichbar (neuer Versuch sinnvoll). */
-async function requestOnce(endpoint, points, profile, signal, params = {}) {
+async function requestOnce(endpoint, points, profile, signal, params = {}, variant = 0, blocks = []) {
   const lonlats = points.map(p => `${p.lon.toFixed(6)},${p.lat.toFixed(6)}`).join('|');
   const extra = Object.entries(params).map(([k, v]) => `&profile:${k}=${encodeURIComponent(v)}`).join('');
   // timode=1: Abbiegehinweise (voicehints) für den FIT-Kurs (js/fit.js); kostet BRouter kaum etwas
-  const url = `${endpoint}?lonlats=${encodeURIComponent(lonlats)}&profile=${profile}${extra}&alternativeidx=0&format=geojson&timode=1`;
+  const url = `${endpoint}?lonlats=${encodeURIComponent(lonlats)}&profile=${profile}${extra}&alternativeidx=${variant}&format=geojson&timode=1`
+    + (blocks.length ? `&nogos=${encodeURIComponent(nogosParam(blocks))}` : '');
   let res;
   try {
     res = await fetch(url, { signal });
@@ -256,11 +263,12 @@ async function requestOnce(endpoint, points, profile, signal, params = {}) {
 /**
  * Anfrage mit neuen Versuchen: brouter.de antwortet unter Last mit „retry later“ bzw. Timeouts. Nach 2 und
  * 5 s klappt es meist; erst danach gilt die Anfrage als gescheitert (und index.js weicht auf Valhalla aus).
+ * Neue Versuche rechnen mit `retryParams` (kürzere Suche), damit der Server sie nicht wieder abbricht.
  * `retries: false` (BRouter gerade als ausgelastet bekannt): nur ein Versuch.
  */
-async function request(endpoint, points, profile, signal, retries = true, params = {}) {
+async function request(endpoint, points, profile, signal, retries = true, params = {}, variant = 0, retryParams = params, blocks = []) {
   for (let attempt = 0; ; attempt++) {
-    const r = await requestOnce(endpoint, points, profile, signal, params);
+    const r = await requestOnce(endpoint, points, profile, signal, attempt ? retryParams : params, variant, blocks);
     if (r.ok || !r.busy || !retries || attempt >= RETRY_DELAYS.length) return r;
     routingNotice(`BRouter ist ausgelastet – neuer Versuch in ${RETRY_DELAYS[attempt] / 1000} s …`);
     await sleep(RETRY_DELAYS[attempt], signal);
@@ -272,6 +280,8 @@ export const brouter = {
   name: 'BRouter',
   supportsTraffic: true,
   supportsEurovelo: true,
+  /** Kann andere Strecken zum selben Ziel liefern (`variant` 1, 2 …; variantRoute in index.js) */
+  supportsVariants: true,
   // index.js rechnet Teilstück für Teilstück und merkt sie sich (BRouter rechnet Wegpunkte ohnehin einzeln)
   perLeg: true,
 
@@ -279,7 +289,8 @@ export const brouter = {
    * points: [{lat, lon}, ...] → {coords: [[lat, lon, ele], ...], segments, server}.
    * Fehler tragen `busy: true`, wenn BRouter ausgelastet bzw. nicht erreichbar war.
    */
-  async route(points, { bike, traffic, eurovelo = 'off', avoidFerries = false, retries = true }, signal) {
+  async route(points, { bike, traffic, eurovelo = 'off', avoidFerries = false, retries = true, variant = 0, blocks: allBlocks = [] }, signal) {
+    const blocks = relevantBlocks(points, allBlocks);
     const base = PROFILES[bike][traffic] || PROFILES[bike].normal;
     const penalty = EUROVELO_PENALTY[eurovelo];
     const noFerries = avoidFerries && !FERRY_PARAM.has(base); // sonst als URL-Parameter (s. u.)
@@ -297,12 +308,13 @@ export const brouter = {
           console.info(`BRouter: ${e.message} – rechne mit dem Standardprofil`);
         }
       }
-      const p = endpoint === OWN ? { ...params, ...ownSearch(base, points) } : params;
-      let r = await request(endpoint, points, profile, signal, retry, p);
+      const quick = { ...params, ...ownSearch(base, points) };
+      const p = endpoint === OWN ? quick : params;
+      let r = await request(endpoint, points, profile, signal, retry, p, variant, quick, blocks);
       // Abgelaufenes hochgeladenes Profil → einmal neu hochladen
       if (!r.ok && !r.busy && profile !== base && /profile/i.test(r.text)) {
         profile = await customProfile(endpoint, base, penalty, noFerries, signal, true);
-        r = await request(endpoint, points, profile, signal, retry, p);
+        r = await request(endpoint, points, profile, signal, retry, p, variant, quick, blocks);
       }
       return r;
     };
@@ -318,7 +330,7 @@ export const brouter = {
         r = { ok: false, busy: true, text: e.message }; // Upload gescheitert
       }
       if (!r.ok) {
-        if (NOT_ROUTABLE.test(r.text)) throw new Error(translateError(r.text, avoidFerries));
+        if (NOT_ROUTABLE.test(r.text)) throw new Error(translateError(r.text, avoidFerries, blocks.length > 0));
         if (r.busy) ownPausedUntil = Date.now() + OWN_PAUSE;
         if (r.status === 404) ownCheck = Promise.resolve(false); // Weg abgeschaltet (BRouter selbst antwortet mit 400)
         // Sonst z. B. fehlende Kartendaten oder ein fehlendes Profil auf dem eigenen Server
@@ -329,7 +341,7 @@ export const brouter = {
     }
     r ??= await attempt(PUBLIC, retries);
     const { ok, text, busy } = r;
-    if (!ok) throw Object.assign(new Error(translateError(text, avoidFerries)), { busy });
+    if (!ok) throw Object.assign(new Error(translateError(text, avoidFerries, blocks.length > 0)), { busy });
 
     const feature = JSON.parse(text).features[0];
     const coords = feature.geometry.coordinates.map(([lon, lat, ele]) => [lat, lon, ele ?? null]);

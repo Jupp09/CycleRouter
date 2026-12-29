@@ -4,7 +4,22 @@
  *
  * Positionen entlang der Route heißen überall `along` (Meter ab Start, vgl. `route.cum`).
  */
-import { approxDist, sampleRoute, indexAtDistance } from './utils.js';
+import { approxDist, haversine, sampleRoute, indexAtDistance } from './utils.js';
+
+/**
+ * Position (m) des nächsten Routenpunkts. Bewusst über die ganze Route statt locateOnRoute: Das nimmt den ersten
+ * Durchgang, bei Hin-und-zurück-Strecken also oft die falsche Richtung.
+ * @param {{coords: Coord[], cum: number[]}} r
+ * @param {{lat: number, lon: number}} p
+ */
+export function nearestAlong(r, p) {
+  let best = Infinity, idx = 0;
+  for (let j = 0; j < r.coords.length; j++) {
+    const d = approxDist(p.lat, p.lon, r.coords[j][0], r.coords[j][1]);
+    if (d < best) { best = d; idx = j; }
+  }
+  return r.cum[idx];
+}
 
 /**
  * Teilstück der Route an einer Stelle (z. B. wo die Linie mit der Maus gepackt wurde): Index k des Wegpunkts davor,
@@ -15,12 +30,7 @@ import { approxDist, sampleRoute, indexAtDistance } from './utils.js';
  * @param {{lat: number, lon: number}} p
  */
 export function legAt(r, p) {
-  let best = Infinity, idx = 0;
-  for (let j = 0; j < r.coords.length; j++) {
-    const d = approxDist(p.lat, p.lon, r.coords[j][0], r.coords[j][1]);
-    if (d < best) { best = d; idx = j; }
-  }
-  const along = r.cum[idx];
+  const along = nearestAlong(r, p);
   const located = locateOnRoute(r, r.waypoints);
   let k = 0;
   for (let i = 1; i < r.waypoints.length - 1; i++) {
@@ -128,6 +138,39 @@ function shapeAnchors(r) {
   return [start, at(0.25), at(0.5), at(0.75), start]; // gleiches Objekt am Anfang und Ende: bleibt ein Rundkurs
 }
 
+/** Größter Abstand (m) zweier Punkte auf einem festen Weg, siehe fillGaps() */
+const TRACK_GAP = 250;
+
+/**
+ * Lücken eines festen Wegs mit Punkten auf derselben Linie füllen. Von Hand geplante GPX-Dateien haben oft nur an den
+ * Abbiegungen Punkte – dort setzt trackAnchors keine Stützpunkte, und ein Stopp ließe den ganzen Weg neu berechnen.
+ * Indizes von Segmenten und Abbiegehinweisen wandern mit; ohne Lücken bleibt alles, wie es ist.
+ * @param {Coord[]} coords
+ * @param {Segment[]} segments
+ * @param {Turn[]} turns
+ */
+export function fillGaps(coords, segments, turns) {
+  /** @type {Coord[]} */
+  const out = [coords[0]];
+  const index = [0]; // alter → neuer Index
+  for (let i = 1; i < coords.length; i++) {
+    const [a, b] = [coords[i - 1], coords[i]];
+    const n = Math.ceil(haversine({ lat: a[0], lon: a[1] }, { lat: b[0], lon: b[1] }) / TRACK_GAP);
+    const between = (k, t) => a[k] + (b[k] - a[k]) * t;
+    for (let k = 1; k < n; k++) {
+      out.push([between(0, k / n), between(1, k / n), a[2] == null || b[2] == null ? null : between(2, k / n)]);
+    }
+    out.push(b);
+    index.push(out.length - 1);
+  }
+  if (out.length === coords.length) return { coords, segments, turns };
+  return {
+    coords: out,
+    segments: segments.map(s => ({ ...s, from: index[s.from], to: index[s.to] })),
+    turns: turns.map(t => ({ ...t, i: index[t.i] })),
+  };
+}
+
 /** Abstand der Stützpunkte auf einem importierten Weg (m): So weit reicht höchstens der Abstecher zu einem Stopp. */
 const TRACK_ANCHOR_STEP = 1000;
 
@@ -140,13 +183,16 @@ function trackAnchors(r) {
   const located = locateOnRoute(r, r.waypoints);
   // Start und Ziel kennen ihre Stelle – bei einer Runde fände die Suche das Ziel sonst am Start
   const index = r.waypoints.map((p, k) => (p.trackAt?.coords === r.coords ? p.trackAt.i : indexAtDistance(r, located[k])));
+  // Kein Stützpunkt genau auf einer Abbiegung: trackLeg nimmt nur die Hinweise zwischen den Schnittstellen mit
+  const corners = new Set((r.turns ?? []).map(t => t.i));
   const out = [];
   r.waypoints.forEach((p, k) => {
     out.push(p);
     if (k === r.waypoints.length - 1) return;
     let last = index[k];
     for (let a = (Math.floor(r.cum[index[k]] / TRACK_ANCHOR_STEP) + 1) * TRACK_ANCHOR_STEP; a < r.cum[index[k + 1]]; a += TRACK_ANCHOR_STEP) {
-      const i = indexAtDistance(r, a);
+      let i = indexAtDistance(r, a);
+      while (corners.has(i)) i++;
       if (i <= last || i >= index[k + 1]) continue;
       last = i;
       out.push({ lat: r.coords[i][0], lon: r.coords[i][1], anchor: true, trackAt: { coords: r.coords, segments: r.segments, i } });
@@ -177,6 +223,36 @@ export function insertWaypoints(base, items) {
   return wps;
 }
 
+/**
+ * Anteil (0 … 1) der Strecke `a`, der woanders verläuft als `b` (weiter als `tolerance` m weg) – für „andere
+ * Strecken“: Wie verschieden sind zwei Routen zum selben Ziel? Gemessen an höchstens 300 Stellen.
+ * @param {{coords: Coord[], cum: number[], distance: number}} a
+ * @param {{coords: Coord[]}} b
+ */
+export function differingShare(a, b, tolerance = 60) {
+  const n = Math.min(300, Math.max(10, Math.round(a.distance / 100)));
+  let off = 0;
+  for (let k = 0; k <= n; k++) {
+    const [lat, lon] = a.coords[indexAtDistance(a, a.distance * k / n)];
+    if (!near(b.coords, lat, lon, tolerance)) off++;
+  }
+  return off / (n + 1);
+}
+
+/** Kommt die Linie dem Ort auf `limit` m nahe? Abstand zu den Strecken zwischen den Punkten, eben gerechnet. */
+export function near(coords, lat, lon, limit) {
+  const my = 111320, mx = my * Math.cos(lat * Math.PI / 180);
+  let ax = (coords[0][1] - lon) * mx, ay = (coords[0][0] - lat) * my;
+  for (let i = 1; i < coords.length; i++) {
+    const bx = (coords[i][1] - lon) * mx, by = (coords[i][0] - lat) * my;
+    const dx = bx - ax, dy = by - ay;
+    const t = Math.min(1, Math.max(0, -(ax * dx + ay * dy) / (dx * dx + dy * dy || 1)));
+    if (Math.hypot(ax + t * dx, ay + t * dy) <= limit) return true;
+    ax = bx; ay = by;
+  }
+  return false;
+}
+
 // ---------- Abbiegehinweise aus der Form ----------
 
 /** Fenster (m) vor und nach einer Ecke, über das die Richtung gemessen wird – kürzer zählt GPS-Zacken mit */
@@ -184,11 +260,13 @@ const CORNER_SPAN = 15;
 /** Ab dieser Richtungsänderung (Grad) wird aus der Form ein Hinweis; flachere Kurven folgen der Straße */
 const CORNER_MIN = 55;
 
-const bearing = (a, b) => {
+/** Richtung von a nach b ([lat, lon], Grad ab Nord) */
+export const bearing = (a, b) => {
   const dy = b[0] - a[0], dx = (b[1] - a[1]) * Math.cos((a[0] + b[0]) * Math.PI / 360);
   return Math.atan2(dx, dy) * 180 / Math.PI;
 };
-const norm = d => ((d + 540) % 360) - 180;
+/** Winkel auf −180 … 180 */
+export const normAngle = d => ((d + 540) % 360) - 180;
 
 /**
  * Abbiegehinweise aus der Form der Route, für Wege ohne eigene (importiertes GPX) → [{i, cmd, exit, angle,
@@ -210,7 +288,7 @@ export function deriveTurns(route) {
   const found = [];
   for (let i = 1; i < coords.length - 1; i++) {
     if (cum[i] < CORNER_SPAN || cum[i] > route.distance - CORNER_SPAN) continue;
-    const angle = norm(bearing(coords[i], at(cum[i] + CORNER_SPAN)) - bearing(at(cum[i] - CORNER_SPAN), coords[i]));
+    const angle = normAngle(bearing(coords[i], at(cum[i] + CORNER_SPAN)) - bearing(at(cum[i] - CORNER_SPAN), coords[i]));
     if (Math.abs(angle) < CORNER_MIN) continue;
     const last = found[found.length - 1];
     if (last && cum[i] - cum[last.i] < 2 * CORNER_SPAN) {

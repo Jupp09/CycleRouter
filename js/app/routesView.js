@@ -5,13 +5,13 @@
  * state.saved:      die geöffnete eigene gespeicherte Route {id, name, shareToken} – „Speichern“ aktualisiert sie.
  * state.loadedName: Name einer geöffneten gespeicherten oder geteilten Route (bleibt bei Neuberechnung erhalten).
  */
-import { providers, withStats, trackRoute } from '../routing/index.js';
+import { providers, withStats, trackRoute, MAX_VARIANTS } from '../routing/index.js';
 import {
   account, listRoutes, getRoute, prefetchRoutes, forgetOffline, createRoute, updateRoute, deleteRoute, shareRoute, unshareRoute,
   getSharedRoute, shareUrl,
 } from '../account.js';
 import { formatKm, formatM, formatDate, formatClock } from '../utils.js';
-import { state, on, emit, MODE_LABELS, originRoute, defaultName } from './state.js';
+import { state, on, emit, MODE_LABELS, activeTrack, originRoute, defaultName } from './state.js';
 import { $, ui, isMobile, setStatus, flashStatus, ask, externalLink, linkButton, rowButton, span } from './dom.js';
 import { map } from './mapView.js';
 import { applyRouteSettings } from './controls.js';
@@ -32,6 +32,8 @@ on('account', () => {
 // ---------- Route ↔ Datenbank ----------
 
 const round5 = v => Math.round(v * 1e5) / 1e5; // ~1 m genau
+/** Für die Linie so genau wie BRouter: Auf 5 Stellen gerundet bekäme sie kleine Zacken und würde einige Meter länger. */
+const round6 = v => Math.round(v * 1e6) / 1e6;
 
 /**
  * Aktuelle Route für die Datenbank – ohne Verpflegungsstopps und Übernachtungen (die werden beim Öffnen
@@ -50,7 +52,7 @@ function serializeRoute(name) {
     data: {
       v: 1, traffic: state.traffic, eurovelo: state.eurovelo, provider: state.provider,
       ...(state.avoidFerries && { avoidFerries: true }),
-      coords: r.coords.map(([lat, lon, ele]) => [round5(lat), round5(lon), ele == null ? null : Math.round(ele * 10) / 10]),
+      coords: r.coords.map(([lat, lon, ele]) => [round6(lat), round6(lon), ele == null ? null : Math.round(ele * 10) / 10]),
       segments: r.segments || [],
       // Abbiegehinweise für FIT-Kurs und Navigation, kompakt als [punkt, befehl, ausfahrt, winkel, straße?];
       // die aus der Form eines importierten Wegs abgeleiteten entstehen beim Öffnen neu
@@ -60,6 +62,7 @@ function serializeRoute(name) {
       waypoints: r.waypoints.filter(p => !p.stop && !p.stay && !p.anchor).map(wp),
       // Importierter Weg (auch mit Abstechern): beim Öffnen wieder als solcher behandeln, Stützpunkte entstehen neu
       ...((r.track || r.waypoints.some(p => p.trackAt)) && { track: true }),
+      ...(activeTrack()?.variant && { variant: activeTrack().variant }), // andere Strecke: fester Weg mit eigenen Hinweisen
       ...(state.multiDay && { multiDay: true, stayChoices: state.stayChoices, ...(state.stageKm.length && { stageKm: state.stageKm }) }),
     },
   };
@@ -95,7 +98,9 @@ function restoreRoute(saved, { own }) {
       i, cmd: Number(cmd), exit: Number(exit) || 0, angle: Number(angle) || 0,
       ...(typeof name === 'string' && name && { name: name.slice(0, 100) }),
     })) : [];
-  const r = d.track ? trackRoute(d.coords, wps, d.segments)
+  const variant = d.track && Number.isInteger(d.variant) && d.variant >= 1 && d.variant <= MAX_VARIANTS ? d.variant : 0;
+  const r = variant ? { ...trackRoute(d.coords, wps, d.segments, turns), variant }
+    : d.track ? trackRoute(d.coords, wps, d.segments)
     : withStats({ coords: d.coords, segments: d.segments, ...(turns.length && { turns }) }, wps);
   state.track = d.track ? r : null;
   showRoute(r);

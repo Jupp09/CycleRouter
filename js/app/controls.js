@@ -58,6 +58,7 @@ export function syncUi() {
     !$('#traffic-field').hidden && state.traffic !== 'normal' && `Verkehr meiden: ${$('#traffic').selectedOptions[0].textContent}`,
     !$('#eurovelo-field').hidden && state.eurovelo !== 'off' && `EuroVelo ${state.eurovelo === 'strong' ? 'stark bevorzugt' : 'bevorzugt'}`,
     state.avoidFerries && 'Fähren meiden',
+    state.blocks.length > 0 && `${state.blocks.length} gesperrte ${state.blocks.length === 1 ? 'Stelle' : 'Stellen'}`,
     state.provider !== 'brouter' && $('#provider').selectedOptions[0].textContent,
   ].filter(Boolean);
   $('#more-options-active').textContent = active.length ? ` · ${active.join(' · ')}` : '';

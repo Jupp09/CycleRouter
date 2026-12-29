@@ -7,12 +7,14 @@
  *   pipeline.js       Berechnungsablauf (Grundroute → Mehrtagestour → Verpflegungsstopps)
  *   controls.js       Fahrrad, Modus, Dienst, Distanz …
  *   waypoints.js      Start/Ziel, Zwischenstopps, Kartenklick, Marker verschieben
+ *   blocksView.js     gesperrte Stellen (Baustellen …), um die die Route herumführt
  *   resultsView.js    Kennzahlen, Tageslicht, Untergrund/Wegtyp, Routenname
  *   weatherView.js    Wetter und Wind entlang der Route
  *   supplyView.js     Verpflegungsstopps, Regionen, Feiertage
  *   alongView.js      „Entlang der Route finden“
- *   stagesView.js     Mehrtagestouren
+ *   stagesView.js     Mehrtagestouren (dazu stageDialog.js, nightView.js, staySettings.js)
  *   exportView.js     GPX teilen/herunterladen
+ *   alternativesView.js  andere Strecken zum selben Ziel (A→B)
  *   roadbookView.js   Roadbook drucken
  *   importView.js     GPX-Datei öffnen
  *   history.js        Rückgängig und Wiederholen
@@ -31,12 +33,14 @@
 import './errorReport.js'; // zuerst: meldet auch Fehler, die die übrigen Module beim Start werfen
 import { syncUi } from './app/controls.js';
 import './app/waypoints.js';
+import './app/blocksView.js';
 import './app/resultsView.js';
 import './app/weatherView.js';
 import './app/supplyView.js';
 import './app/alongView.js';
 import './app/stagesView.js';
 import './app/exportView.js';
+import './app/alternativesView.js';
 import './app/roadbookView.js';
 import './app/importView.js';
 import './app/history.js';

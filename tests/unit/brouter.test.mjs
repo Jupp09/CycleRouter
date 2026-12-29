@@ -2,7 +2,7 @@
 import { test } from 'node:test';
 import assert from 'node:assert/strict';
 import { readFileSync } from 'node:fs';
-import { profileSource, ownSearch } from '../../js/routing/brouter.js';
+import { brouter, profileSource, ownSearch } from '../../js/routing/brouter.js';
 import { ferryCrossings } from '../../js/surfaces.js';
 
 const brf = name => readFileSync(new URL(`../../profiles/${name}.brf`, import.meta.url), 'utf8');
@@ -57,4 +57,20 @@ test('Eigener Server: lange Teilstücke suchen zielstrebiger, Gravel bleibt bei 
   assert.deepEqual(ownSearch('fastbike', [koeln, frankfurt]), { pass1coefficient: 1.4, pass2coefficient: -1 });
   assert.deepEqual(ownSearch('gravel', [koeln, frankfurt]), { pass1coefficient: 2, pass2coefficient: -1 });
   assert.deepEqual(ownSearch('gravel', [koeln, koblenz]), { pass1coefficient: 2, pass2coefficient: -1 });
+});
+
+test('brouter.de: erst die Standardsuche, nach einem Abbruch die kürzere', async t => {
+  const asked = [];
+  t.mock.method(globalThis, 'fetch', async url => {
+    if (!String(url).startsWith('https://brouter.de/')) return new Response('', { status: 404 }); // kein eigener Server
+    asked.push(new URL(url).searchParams);
+    if (asked.length === 1) return new Response('operation killed by thread-priority-watchdog after 1 seconds', { status: 400 });
+    return Response.json({ features: [{ geometry: { coordinates: [[6.96, 50.94, 50], [7.1, 50.73, 60]] }, properties: {} }] });
+  });
+  const points = [{ lat: 50.94, lon: 6.96 }, { lat: 50.73, lon: 7.1 }];
+  const r = await brouter.route(points, { bike: 'trekking', traffic: 'normal', avoidFerries: true }, new AbortController().signal);
+  assert.equal(r.server, 'brouter.de');
+  assert.deepEqual(asked.map(q => q.get('profile:pass1coefficient')), [null, '1.2']);
+  assert.deepEqual(asked.map(q => q.get('profile:pass2coefficient')), [null, '-1']);
+  assert.deepEqual(asked.map(q => q.get('profile:allow_ferries')), ['0', '0'], 'übrige Parameter bleiben');
 });

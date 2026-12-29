@@ -74,8 +74,10 @@ interface Route {
   servers?: Record<string, number>;
   /** Abbiegehinweise (BRouter, Valhalla, ORS; aus der Form bei importierten Wegen) für FIT-Kurs und Navigation */
   turns?: Turn[];
-  /** importierter GPX-Weg (trackRoute) */
+  /** fester Weg: importiertes GPX oder eine gewählte andere Strecke (trackRoute) */
   track?: boolean;
+  /** andere Strecke des Diensts (1, 2 …; variantRoute); dann auch `track` */
+  variant?: number;
   /** Route ohne Übernachtungen und Stopps */
   origin?: Route;
   /** Route vor dem Einfügen der Stopps */

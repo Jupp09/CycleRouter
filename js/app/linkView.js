@@ -6,6 +6,10 @@
  *
  *   #v=1&m=ab&b=trekking&s=50.94000,6.95000,Köln&w=50.85000,7.00000,Bäckerei,1&z=50.73000,7.10000,Bonn&f=30
  *
+ * Gesperrte Stellen nahe der Route stehen als `g=lat,lon,radius` darin; beim Empfänger gelten sie nur für diesen Link.
+ *
+ * Eine gewählte andere Strecke steht als Nummer darin (`a=1`) und wird beim Öffnen neu geholt.
+ *
  * Bewusst nicht enthalten: die Abfahrtszeit (passt beim Empfänger selten), der Routing-Dienst (ORS braucht
  * einen eigenen Schlüssel) und die gewählten Unterkünfte (werden neu geplant). Importierte GPX-Strecken passen
  * nicht in eine Adresse; die teilt nur der Konto-Link (routesView.js).
@@ -15,13 +19,15 @@
  * Lesezeichen die Route.
  */
 import { MODES, BIKES } from '../shared.js';
-import { clampInt } from '../utils.js';
+import { clampInt, haversine } from '../utils.js';
 import { account } from '../account.js';
-import { state, on, defaultName, clampDuration } from './state.js';
+import { state, on, activeTrack, defaultName, clampDuration } from './state.js';
 import { $, ui, isMobile, setStatus, flashStatus } from './dom.js';
 import { applyRouteSettings, syncUi } from './controls.js';
+import { addSharedBlocks } from './blocksView.js';
 import { setRoutePoints } from './waypoints.js';
-import { calcAB, generate } from './pipeline.js';
+import { calcAB, calcVariant, generate } from './pipeline.js';
+import { MAX_VARIANTS } from '../routing/index.js';
 
 const VERSION = '1';
 const TRAFFIC = ['normal', 'low', 'verylow'];
@@ -33,8 +39,11 @@ const shortLabel = label => String(label || '').split(',')[0].trim().slice(0, 60
 const point = (p, food = false) => [p.lat.toFixed(5), p.lon.toFixed(5), shortLabel(p.label), food ? '1' : '']
   .join(',').replace(/,+$/, '');
 
-/** Route aus einer importierten GPX-Strecke (auch mit Stopps oder Unterkünften darauf)? */
-export const isTrackRoute = r => !!(r && (r.track || r.origin?.track || r.base?.track));
+/** Route aus einer importierten GPX-Strecke (auch mit Stopps oder Unterkünften darauf)? Andere Strecken zählen nicht. */
+export const isTrackRoute = r => [r, r?.origin, r?.base].some(x => x?.track && !x.variant);
+
+/** Gesperrte Stellen bis 10 km neben der Route: Sie können sie geprägt haben. Weiter entfernte gehen niemanden etwas an. */
+const blocksNear = r => state.blocks.filter(b => r.coords.some((c, i) => i % 5 === 0 && haversine({ lat: c[0], lon: c[1] }, b) < 10000));
 
 /** Link zur aktuellen Route oder null (keine Route, GPX-Strecke). */
 function encodeLink() {
@@ -44,11 +53,14 @@ function encodeLink() {
   if (state.traffic !== 'normal') q.set('t', state.traffic);
   if (state.eurovelo !== 'off') q.set('e', state.eurovelo);
   if (state.avoidFerries) q.set('nf', '1');
+  for (const b of blocksNear(r)) q.append('g', [b.lat.toFixed(5), b.lon.toFixed(5), b.radius].join(','));
   q.set('s', point(state.start));
   if (state.mode === 'ab') {
     if (!state.end) return null;
     for (const v of state.vias) if (v.lat != null) q.append('w', point(v, v.food));
     q.set('z', point(state.end));
+    const variant = activeTrack()?.variant;
+    if (variant) q.set('a', String(variant));
   } else {
     q.set('d', state.distanceKm);
     // Rundkurs nach Fahrzeit: Wunschzeit in Minuten (sonst erzeugte der Empfänger einen Rundkurs nach km)
@@ -96,6 +108,7 @@ export function openLinkFromUrl() {
 
     applyRouteSettings({ mode, bike, traffic: TRAFFIC.includes(q.get('t')) ? q.get('t') : 'normal', eurovelo: EUROVELO.includes(q.get('e')) ? q.get('e') : 'off',
       avoidFerries: q.get('nf') === '1' });
+    addSharedBlocks(q.getAll('g').map(t => { const [lat, lon, radius] = t.split(',').map(Number); return { lat, lon, radius }; }));
     if (mode !== 'ab') {
       state.distanceKm = clampInt(q.get('d'), 5, 400, state.distanceKm);
       // Nur für diese Route, nicht als eigene Einstellung gespeichert (wie die Verpflegung unten)
@@ -113,7 +126,8 @@ export function openLinkFromUrl() {
     state.loadedName = q.get('n') || null;
     syncUi();
     setRoutePoints(start, end, vias);
-    if (mode === 'ab') calcAB(); else generate();
+    const variant = clampInt(q.get('a'), 0, MAX_VARIANTS, 0);
+    if (mode !== 'ab') generate(); else if (variant) calcVariant(variant); else calcAB();
   } catch {
     history.replaceState(null, '', location.pathname + location.search);
     setStatus('Dieser Link ist unvollständig – bitte Start und Ziel neu wählen.', 'error');

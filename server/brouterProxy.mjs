@@ -279,6 +279,8 @@ async function handleProfileUpload(req, res) {
 // ---------- Teilstücke ----------
 
 const LONLATS = /^-?\d{1,3}(\.\d{1,8})?,-?\d{1,2}(\.\d{1,8})?(\|-?\d{1,3}(\.\d{1,8})?,-?\d{1,2}(\.\d{1,8})?){1,49}$/;
+/** Gesperrte Stellen „lon,lat,radius|…“ (js/routing/blocks.js, dort höchstens MAX_BLOCKS = 50) */
+const NOGOS = /^-?\d{1,3}(\.\d{1,8})?,-?\d{1,2}(\.\d{1,8})?,\d{1,4}(\|-?\d{1,3}(\.\d{1,8})?,-?\d{1,2}(\.\d{1,8})?,\d{1,4}){0,49}$/;
 const NAME = /^[\w-]{1,64}$/;
 const PARAM = /^profile:\w{1,40}$/;
 const VALUE = /^[\w.-]{1,20}$/;
@@ -303,6 +305,12 @@ export function upstreamQuery(params, profile = params.get('profile')) {
   ]);
   // Abbiegehinweise für den FIT-Kurs (js/routing/brouter.js)
   if (/^[0-9]$/.test(params.get('timode') ?? '')) out.set('timode', params.get('timode'));
+  const nogos = params.get('nogos');
+  if (nogos) {
+    // Nicht still weglassen: Die Route führte sonst unbemerkt durch die Sperre
+    if (!NOGOS.test(nogos)) throw new HttpError(400, 'Ungültige Sperren');
+    out.set('nogos', nogos);
+  }
   for (const [key, value] of params) {
     if (!PARAM.test(key)) continue;
     if (!VALUE.test(value)) throw new HttpError(400, 'Ungültiger Profilparameter');

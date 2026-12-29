@@ -1,7 +1,7 @@
 // Steigungen (js/climbs.js): Klassen und Anstiege für ein künstliches Profil, dann in der App: Umschalter
 // „Steigung“, Legende, Schraffur im Höhenprofil, Liste der größten Anstiege mit Sprung auf der Karte,
 // und ohne Höhen (importierter Weg) keine Steigung.
-import { STATE, MAP, HAS_ROUTE } from './lib/app.mjs';
+import { STATE, MAP, HAS_ROUTE, MAP_STILL } from './lib/app.mjs';
 
 export const title = 'Steigungen';
 
@@ -79,6 +79,7 @@ export default async function ({ app, page: newPage, check, step, sleep }) {
       return { shown: !!tip && !tip.hidden, text: tip?.textContent || '', km: parseFloat((tip?.textContent || '').replace(',', '.')),
         total: ${STATE}.route.distance / 1000 }; })()`);
   };
+  await page.waitFor(MAP_STILL, 5000);
   // Nicht ganz an den Enden: Dort liegen Start- und Zielmarker über der Linie
   const atStart = await hover(0.03), atEnd = await hover(0.97);
   check('Maus nahe dem Anfang der Linie: Profil zeigt den Anfang', atStart.shown && atStart.km < 0.6, atStart.text);

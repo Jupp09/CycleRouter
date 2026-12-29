@@ -1,10 +1,11 @@
 import { brouter } from './brouter.js';
 import { ors } from './ors.js';
 import { valhalla } from './valhalla.js';
+import { nogosParam, relevantBlocks } from './blocks.js';
 import { routingNotice } from './notice.js';
 import { computeStats, haversine, formatKm } from '../utils.js';
 import { mergeSegments } from '../surfaces.js';
-import { deriveTurns } from '../routeGeometry.js';
+import { deriveTurns, fillGaps } from '../routeGeometry.js';
 
 export { onRoutingNotice } from './notice.js';
 
@@ -46,17 +47,44 @@ export function withStats(result, waypoints) {
  * @param {Coord[]} coords
  * @param {Waypoint[]} waypoints
  * @param {Segment[] | null} [segments]
+ * @param {Turn[]} [ownTurns] Abbiegehinweise des Diensts (variantRoute); ohne entstehen sie aus der Form
  * @returns {Route}
  */
-export function trackRoute(coords, waypoints, segments = null) {
+export function trackRoute(coords, waypoints, segments = null, ownTurns = []) {
   segments = segments?.length ? segments : [{ from: 0, to: coords.length - 1, surface: 'unknown', waytype: 'other' }];
+  ({ coords, segments, turns: ownTurns } = fillGaps(coords, segments, ownTurns));
+  if (ownTurns.length) trackTurns.set(coords, ownTurns);
   waypoints[0].trackAt = { coords, segments, i: 0 };
   waypoints.at(-1).trackAt = { coords, segments, i: coords.length - 1 };
   const turns = turnsOfTrack(coords);
   return { ...withStats({ coords, segments }, waypoints), ...(turns.length && { turns }), track: true };
 }
 
-/** Abbiegehinweise je importiertem Weg (aus seiner Form, deriveTurns, also `derived`), einmal berechnet */
+/** Höchstens so viele andere Strecken: BRouter rechnet für die n-te alle davor mit, brouter.de bricht dann oft ab. */
+export const MAX_VARIANTS = 2;
+
+/**
+ * Andere Strecke zum selben Ziel (`variant` 1 … MAX_VARIANTS, „alternativeidx“ von BRouter) → Route mit `variant`.
+ * Sie ist ein fester Weg wie ein importierter (`trackRoute`, mit den Abbiegehinweisen des Diensts): Neue Teilstücke
+ * zu Stopps und Unterkünften rechnet der Dienst sonst wieder nach dem Standard, und die Wahl ginge verloren.
+ * Die Wegpunkte sind Kopien, `a` und `b` bleiben ohne `trackAt`. Kein Ausweichdienst: Valhalla kennt sie nicht.
+ * @param {any} provider @param {Waypoint} a @param {Waypoint} b @param {any} opts @param {number} variant
+ * @param {AbortSignal} signal
+ * @returns {Promise<Route>}
+ */
+export async function variantRoute(provider, a, b, opts, variant, signal) {
+  const key = `${legKey(provider, a, b, opts)}|Variante ${variant}`;
+  let value = cacheGet(key);
+  if (!value) {
+    value = await shared(key, s => provider.route([a, b], { ...opts, variant }, s), signal);
+    cacheSet(key, value, LEG_TTL);
+  }
+  const r = trackRoute(value.coords, [{ ...a }, { ...b }], value.segments, value.turns);
+  const servers = serverShares([value], r.cum);
+  return { ...r, variant, ...(servers && { servers }) };
+}
+
+/** Abbiegehinweise je festem Weg: die des Diensts (Variante) oder aus der Form (importiert, `derived`), einmal berechnet */
 const trackTurns = new WeakMap();
 function turnsOfTrack(coords) {
   if (!trackTurns.has(coords)) trackTurns.set(coords, deriveTurns({ coords, ...computeStats(coords) }));
@@ -67,9 +95,10 @@ function turnsOfTrack(coords) {
 const onTrack = (a, b) => !!a.trackAt && !!b.trackAt && a.trackAt.coords === b.trackAt.coords && b.trackAt.i > a.trackAt.i;
 
 /**
- * Ausschnitt eines importierten Wegs als Teilstück (samt dem Teil seiner Segmente). Abbiegehinweise kommen aus
- * der Form des ganzen Wegs – so fehlt keine Ecke, die an einer Schnittstelle liegt – und sind `derived` (der
- * FIT-Kurs lässt sie weg, die Navigation nutzt sie). Die Abstecher zu Stopps bringen die des Diensts mit.
+ * Ausschnitt eines festen Wegs als Teilstück (samt dem Teil seiner Segmente). Bei importierten Wegen kommen die
+ * Abbiegehinweise aus der Form des ganzen Wegs – so fehlt keine Ecke, die an einer Schnittstelle liegt – und sind
+ * `derived` (der FIT-Kurs lässt sie weg, die Navigation nutzt sie); andere Strecken haben die des Diensts. Die
+ * Abstecher zu Stopps bringen ihre eigenen mit.
  */
 function trackLeg(a, b) {
   const { coords, segments } = a.trackAt, from = a.trackAt.i, to = b.trackAt.i;
@@ -137,8 +166,8 @@ const inflight = new Map();              // schlüssel → {promise, ctrl, waite
 const busyUntil = new Map();             // dienst-id → Zeitpunkt
 
 const pointKey = p => `${p.lat.toFixed(6)},${p.lon.toFixed(6)}`;
-const legKey = (provider, a, b, { bike, traffic, eurovelo, avoidFerries }) =>
-  `${provider.id}|${bike}|${traffic}|${eurovelo}|${avoidFerries ? 'ohne Fähren' : ''}|${pointKey(a)}|${pointKey(b)}`;
+const legKey = (provider, a, b, { bike, traffic, eurovelo, avoidFerries, blocks }) =>
+  `${provider.id}|${bike}|${traffic}|${eurovelo}|${avoidFerries ? 'ohne Fähren' : ''}|${nogosParam(relevantBlocks([a, b], blocks))}|${pointKey(a)}|${pointKey(b)}`;
 
 function cacheGet(key) {
   const hit = legCache.get(key);

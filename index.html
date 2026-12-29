@@ -232,6 +232,12 @@
           <label class="check" id="avoid-ferries-field" title="Fähren nur nehmen, wenn das Ziel anders nicht erreichbar ist (BRouter und OpenRouteService: gar nicht).">
             <input type="checkbox" id="avoid-ferries"> Fähren meiden
           </label>
+          <!-- Baustellen und unangenehme Straßen (blocksView.js), gelten für alle Routen -->
+          <div class="blocks" role="group" aria-labelledby="h-blocks">
+            <span id="h-blocks">Gesperrte Stellen</span>
+            <button type="button" id="btn-add-block">Stelle sperren</button>
+            <ul id="block-list"></ul>
+          </div>
           <p class="hint" id="provider-hint" hidden></p>
           <label class="field inline">
             <span>Routing</span>
@@ -292,12 +298,23 @@
       <p class="hint" id="gpx-hint" hidden></p>
       <!-- Alle anderen Exporte (FIT-Kurs, einzelne Tage, Roadbook) in einem Fenster (exportView.js) -->
       <p class="export-more"><button type="button" class="link-btn inline" id="btn-export" title="FIT-Kurs für Radcomputer (Garmin, Wahoo …), Roadbook zum Drucken, einzelne Tage">Weitere Formate: FIT, Roadbook …</button></p>
+      <!-- Andere Strecken zum selben Ziel (alternativesView.js): erst auf Wunsch, jede kostet eine Anfrage -->
+      <div class="alternatives" id="alternatives" hidden>
+        <p class="export-more" id="alternatives-offer"><button type="button" class="link-btn inline" id="btn-alternatives" title="Bis zu zwei andere Wege zum selben Ziel berechnen und vergleichen">Andere Strecken zeigen</button></p>
+        <div id="alternatives-box" hidden>
+          <h2 class="label" id="h-alternatives">Strecken im Vergleich</h2>
+          <div class="alternative-list" id="alternatives-list" role="radiogroup" aria-labelledby="h-alternatives"></div>
+          <p class="export-more"><button type="button" class="link-btn inline" id="btn-alternatives-hide" title="Die gewählte Strecke behalten und die anderen aus Liste und Karte nehmen">Auswahl behalten, andere ausblenden</button></p>
+        </div>
+        <p class="hint" id="alternatives-hint" hidden></p>
+      </div>
       <!-- Hinweise zur Route: Symbole per CSS (.facts > li#… ::before), damit textContent sie nicht löscht -->
       <ul class="facts">
         <li class="hint" id="eurovelo-share" hidden></li>
         <li class="hint warn" id="routing-fallback" hidden></li>
         <li class="hint" id="routing-server" hidden></li>
         <li class="hint" id="ferry-share" hidden></li>
+        <li class="hint warn" id="block-hint" hidden></li>
         <li class="hint" id="station-hint" hidden></li>
         <li class="weather" id="weather" hidden>
           <div id="weather-summary"></div>
@@ -423,6 +440,14 @@
 
   <main class="map-area" aria-label="Karte und Höhenprofil">
     <p id="map-help" class="sr-only">Mit den Pfeiltasten verschieben, mit Plus und Minus zoomen. Start, Ziel und Zwischenstopps lassen sich auch über die Eingabefelder setzen. Mit der Maus lässt sich die Routenlinie ziehen; dort entsteht ein Zwischenstopp.</p>
+    <!-- Auswahlmodus „Stelle sperren“ (blocksView.js): Der nächste Kartenklick setzt die Sperre -->
+    <section class="block-panel" id="block-panel" hidden aria-labelledby="block-title">
+      <p id="block-title">Tippe auf die Stelle, um die die Route herumführen soll.</p>
+      <div class="ride-buttons">
+        <button type="button" id="block-center">Kartenmitte sperren</button>
+        <button type="button" id="block-cancel">Abbrechen</button>
+      </div>
+    </section>
     <!-- „Losfahren“ (rideView.js): nächster Hinweis groß, darunter Rest, Ankunft und nächster Halt. Ansagen kommen
          über die Sprachausgabe bzw. announce(), nicht über eine Live-Region – die Entfernung ändert sich jede Sekunde. -->
     <section class="ride-panel" id="ride-panel" hidden aria-labelledby="ride-title" tabindex="-1">
@@ -436,6 +461,7 @@
         </div>
       </div>
       <p class="ride-status" id="ride-status" hidden></p>
+      <p class="hint ride-reroute-note" id="ride-reroute-note" hidden></p>
       <dl class="ride-stats" id="ride-stats" hidden>
         <div><dt>Noch</dt><dd id="ride-remaining"></dd></div>
         <div><dt>Ankunft</dt><dd id="ride-eta"></dd></div>
@@ -443,6 +469,7 @@
       </dl>
       <p class="hint" id="ride-hint" hidden></p>
       <div class="ride-buttons">
+        <button type="button" id="ride-reroute" class="primary" hidden title="Weg vom Standort zurück auf die Route berechnen – etwas weiter vorn, nicht zurück zur Stelle, an der du sie verlassen hast">Neu berechnen</button>
         <button type="button" id="ride-speech" aria-pressed="true">Ansagen</button>
         <button type="button" id="ride-center" hidden>Zentrieren</button>
         <button type="button" id="ride-stop">Beenden</button>
