@@ -2,6 +2,8 @@
 
 CycloRouter (repo name: CycleRouter) is a bike route planner for road bikes, gravel bikes and trekking bikes, built on OpenStreetMap. It is a static vanilla-JS single-page app with an optional small Node server. The user-facing README is in German ([README.md](README.md)).
 
+**Before changing the UI, read [DESIGN.md](DESIGN.md)** (German): colours, type, spacing, components, wording and a checklist. The code is authoritative, so update DESIGN.md when you change a token in `css/style.css`, a category in `js/surfaces.js` or a component.
+
 ## Commands
 
 ```sh
